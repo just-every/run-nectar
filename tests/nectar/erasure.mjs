@@ -232,7 +232,13 @@ export async function erasureFlow(h, owner, onState = async () => {}) {
 
   // Expiry and stale recipient each fail closed before any verification.
   const expiring = await makeCustomer('EXPIRING')
-  await h.api('erasure.request', owner, { customer: expiring })
+  // The mail service took this one, and saving that failed: the request stands, and asking again sends no second mail.
+  const mailsBefore = h.mails.length
+  await h.rejectAudit('erasure.mail')
+  assert.equal((await h.api('erasure.request', owner, { customer: expiring })).uncertain, true)
+  await h.rejectAudit(null)
+  assert.equal((await h.api('erasure.request', owner, { customer: expiring }, 409)).detail.uncertain, true)
+  assert.equal(h.mails.length, mailsBefore + 1)
   const expiredPath = linkOf(h.mails.at(-1))
   const stale = await makeCustomer('STALE')
   const staleRequest = await h.api('erasure.request', owner, { customer: stale })

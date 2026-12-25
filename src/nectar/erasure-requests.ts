@@ -2,7 +2,7 @@
 // identity: only the single-use confirmation POST or an evidenced owner decision.
 import type { Bindings } from '../auth.server'
 import { actorLabel, requireCapability, requireMember, requireOwner, type Actor } from './actor'
-import { all, commit, guard, insist, newId, one, sha256Hex, stmt } from './core'
+import { all, commit, guard, insist, NectarError, newId, one, savesOutcome, sha256Hex, stmt } from './core'
 import { clockInstant } from './clock'
 import { requireCustomer } from './customers'
 import type { Input } from './input'
@@ -18,7 +18,12 @@ export async function requestErasure(env: Bindings, actor: Actor, input: Input) 
   requireMember(actor, 'records')
   const claimed=input.text('claimed_email',{max:200,optional:true}).toLowerCase()
   insist(!claimed||/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(claimed),'invalid_claimed_email')
-  return await recordErasureRequest(env, input.text('customer'), actorLabel(actor), claimed)
+  const customer = input.text('customer')
+  const unclear = `SELECT r.id FROM nc_erasure_requests r JOIN nc_customers c ON c.id=r.customer_id AND c.revision=r.customer_revision AND c.billing_email=r.recipient
+    WHERE r.customer_id=? AND r.status='pending' AND r.requested_at>? AND r.mail_status IN ('sending','uncertain')`, same = [customer, clockInstant(env) - 86400000]
+  const waiting = await one(env, `${unclear} ORDER BY r.requested_at DESC LIMIT 1`, ...same)
+  if (waiting) throw new NectarError('erasure_mail_unclear', 409, { uncertain: true, request: waiting.id })
+  return await recordErasureRequest(env, customer, actorLabel(actor), claimed, [guard(env, 'erasure_mail_unclear', `NOT EXISTS(${unclear})`, ...same)])
 }
 
 /** Internal operation; callers establish operator authority or a scoped customer session. */
@@ -46,8 +51,9 @@ export async function recordErasureRequest(env: Bindings, customerId: string, re
       provider = result.providerMessageId ?? null
     } catch { status = 'uncertain' }
   }
-  await commit(env, [stmt(env, 'UPDATE nc_erasure_requests SET mail_status=?,provider_ref=? WHERE id=?', status, provider, id)], { actor: requestedBy, action: 'erasure.mail', subject: id, detail: { status } })
-  return { id, status: 'pending', mail_status: status, expires_at: expires }
+  // The request keeps `sending` when the outcome cannot be saved.
+  if (!await savesOutcome(commit(env, [stmt(env, 'UPDATE nc_erasure_requests SET mail_status=?,provider_ref=? WHERE id=?', status, provider, id)], { actor: requestedBy, action: 'erasure.mail', subject: id, detail: { status } }))) status = 'uncertain'
+  return { id, status: 'pending', mail_status: status, expires_at: expires, ...(status === 'uncertain' ? { uncertain: true, said: 'The request is saved. Its confirmation email may have been sent, but no clear outcome is on record. Do not repeat it. Look at the request and at the mail service, and tell the owner.' } : {}) }
 }
 export async function verifyErasureOtherwise(env: Bindings, actor: Actor, input: Input) {
   requireOwner(actor)

@@ -15,7 +15,7 @@ export async function portalPrivacyRequest(request: Request, env: Bindings, sess
   // One request a day waits for its confirmation mail. Asking again meanwhile,
   // or twice at once, shows that one, unless its mail could not be sent.
   const waiting = `SELECT 1 FROM nc_erasure_requests r JOIN nc_customers c ON c.id=r.customer_id AND c.revision=r.customer_revision
-    WHERE r.customer_id=? AND r.status='pending' AND r.requested_at>? AND r.requested_by LIKE 'customer:portal:%' AND r.mail_status IN ('sending','accepted','suppressed')`, same = [session.customer, clockInstant(env) - 86400000]
+    WHERE r.customer_id=? AND r.status='pending' AND r.requested_at>? AND r.requested_by LIKE 'customer:portal:%' AND r.mail_status IN ('sending','accepted','suppressed','uncertain')`, same = [session.customer, clockInstant(env) - 86400000]
   try {
     await recordErasureRequest(env, session.customer, `customer:portal:${session.jti}`, '', [guard(env, 'privacy_request_waiting', `NOT EXISTS(${waiting})`, ...same)])
   } catch (error) { if (!await one(env, waiting, ...same)) throw error }
@@ -31,6 +31,6 @@ export async function portalPrivacy(env: Bindings, session: CustomerSession, lin
   const requests = await all(env, 'SELECT status,mail_status FROM nc_erasure_requests WHERE customer_id=? ORDER BY requested_at DESC', session.customer)
   return h`<h1>${L.t('portal.privacy.heading')}</h1><p>${L.t('erasure.confirm.body')}</p>
     <p><a href="${link('/portal')}">${L.t('portal.back')}</a></p>
-    ${requests.map(row => h`<section class="card"><h2>${L.t(row.status === 'verified' ? 'erasure.verified' : 'portal.privacy.pending')}</h2><p>${L.t(`portal.privacy.mail.${row.mail_status}`)}</p></section>`)}
+    ${requests.map(row => h`<section class="card"><h2>${L.t(row.status === 'verified' ? 'erasure.verified' : 'portal.privacy.pending')}</h2><p>${L.t(`portal.privacy.mail.${row.mail_status === 'sending' ? 'uncertain' : row.mail_status}`)}</p></section>`)}
     <form method="post" action="${link('/portal/privacy')}"><button name="confirm" value="yes">${L.t('portal.privacy.request')}</button></form>`
 }

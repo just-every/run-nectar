@@ -395,7 +395,11 @@ export async function planInvoiceMail(env: Bindings, invoiceId: string, copy: bo
   const { to } = await invoiceRecipients(env, { id: found.customer, billing_email: found.billing_email })
   const closed = await closedRecipients(env, to), open = to.filter(email => !closed.has(email))
   if (!open.length) return noSend('customer_said_stop')
-  // A repeated request after a lost answer is not a second copy.
+  // A copy without a clear answer may have gone, however long ago. Only a person sends the next one.
+  const went = sent.findLast(row => (row.outcomes as DeliveryOutcome[]).some(item => !NOT_TAKEN.includes(deliveryState(item.status))))
+  if (copy && went?.copy && went.delivered_at === null && went.bounced_at === null && (went.outcomes as DeliveryOutcome[]).some(item => deliveryState(item.status) === 'unknown'))
+    return noSend('invoice_copy_unclear', { sent_at: when(went.claimed_at) })
+  // A repeated request is not a second copy.
   const copied = sent.findLast(row => row.copy && row.claimed_at > at - 86400_000 && (row.outcomes as DeliveryOutcome[]).some(item => !NOT_TAKEN.includes(deliveryState(item.status))))
   if (copy && copied) return noSend('invoice_copy_just_sent', { sent_at: when(copied.claimed_at) })
   const bounced = sent.filter(row => row.bounced_at !== null).flatMap(row => row.outcomes as DeliveryOutcome[]).map(item => item.email)

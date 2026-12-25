@@ -7,14 +7,14 @@ import { assertRecoveryBuckets, assertRecoveryTotals } from './recovery-assertio
 
 export function nativeCollectionEdge() {
   const newCards=new Set(),calls=[],intents=new Map(),charges=new Map(),keys=new Set(),customers=new Map(),accounts=new Map([[1,'synthetic-nectar-native-account-1'],[2,'synthetic-nectar-native-account-2']])
-  let failIntentRead=false,beforeRecoveryConfirm=null,whenCharged=null,loseNext=false,loseBeforeNext=false,refusalNext=null,pendingNext=false,turnAway=null,searchVisible=true,created=Date.parse('2026-10-22T10:00:00Z')/1000
+  let failIntentRead=false,beforeRecoveryConfirm=null,whenCharged=null,loseNext=false,loseBeforeNext=false,refusalNext=null,pendingNext=false,turnAway=null,holdNext=false,held=null,searchVisible=true,created=Date.parse('2026-10-22T10:00:00Z')/1000
   for(let n=1;n<=4;n++)customers.set(`synthetic-nectar-native-customer-${n}`,{account:n===2?2:1,method:`synthetic-nectar-native-card-${n}`})
   const list=data=>({object:'list',has_more:false,data})
   const fetch=async request=>{
     const url=new URL(request.url),path=url.pathname.replace('/v1',''),method=request.method
     const account=request.headers.get('authorization')==='Bearer synthetic-nectar-1'?1:request.headers.get('authorization')==='Bearer synthetic-nectar-2'?2:0
     assert.ok(account,'Only explicit installation-held bindings reach the paid edge')
-    const form=method==='POST'?new URLSearchParams(await request.text()):null
+    const again=request.clone(),form=method==='POST'?new URLSearchParams(await request.text()):null
     calls.push({account,path,method,form:form?Object.fromEntries(form):null,key:request.headers.get('Idempotency-Key')})
     if(turnAway&&turnAway(method,path))return Response.json({error:{type:'invalid_request_error',code:'rate_limit'}},{status:429})
     if(method==='GET'&&path==='/account')return Response.json({object:'account',id:accounts.get(account)})
@@ -67,6 +67,7 @@ export function nativeCollectionEdge() {
       if(!newCards.has(form.get('payment_method')))assert.equal(form.get('payment_method'),intent.last_payment_error.payment_method.id)
       assert.equal(form.get('payment_method'),customers.get(intent.customer).method)
       assert.equal(form.get('off_session'),'true')
+      if(holdNext){holdNext=false;held=()=>{keys.delete(key);return fetch(again)};return new Response(null,{status:503})}
       const before=beforeRecoveryConfirm;beforeRecoveryConfirm=null
       if(before)await before()
       const charge=`synthetic-nectar-recovery-charge-${calls.length}`
@@ -100,7 +101,9 @@ export function nativeCollectionEdge() {
     if(method==='GET'&&path==='/charges')return Response.json(list([...charges.values()].filter(row=>row.account===account&&row.value.payment_intent===url.searchParams.get('payment_intent')).map(row=>row.value)))
     throw new Error(`Unexpected native collection paid-edge request ${method} ${path}`)
   }
-  return {fetch,newCards,turnAway(test){turnAway=test},calls,customers,accounts,intents,charges,whenCharged(callback){whenCharged=callback},beforeRecoveryConfirm(callback){beforeRecoveryConfirm=callback},failIntentRead(){failIntentRead=true},pendingPayment(){pendingNext=true},losePayment(){loseNext=true},loseBeforePayment(){loseBeforeNext=true},refuseNext(code,declineCode=null,advice=false){refusalNext=declineCode||advice?{code,declineCode,advice}:code},setSearchVisible(value){searchVisible=value},capturedAt(instant){created=Date.parse(instant)/1000}}
+  return {fetch,newCards,turnAway(test){turnAway=test},calls,customers,accounts,intents,charges,whenCharged(callback){whenCharged=callback},beforeRecoveryConfirm(callback){beforeRecoveryConfirm=callback},failIntentRead(){failIntentRead=true},pendingPayment(){pendingNext=true},losePayment(){loseNext=true},
+    // A recovery whose answer is lost before Stripe works on it; finishRecovery lets Stripe do so.
+    holdRecovery(){holdNext=true},finishRecovery(){return held()},loseBeforePayment(){loseBeforeNext=true},refuseNext(code,declineCode=null,advice=false){refusalNext=declineCode||advice?{code,declineCode,advice}:code},setSearchVisible(value){searchVisible=value},capturedAt(instant){created=Date.parse(instant)/1000}}
 }
 
 export const edge=nativeCollectionEdge()
@@ -654,9 +657,13 @@ export async function nativeCollectionFlow(h,owner,{onState=async()=>{},confirm,
       const review=await api('collection.recovery.prepare',expired.failed.instructions.prepareNewCard)
       assert.equal(review.instructions.reconfirm.payment_method_ref,saved.method)
       const creates=edge.intents.size
-      if(lost)edge.losePayment()
+      if(lost)edge.holdRecovery()
       let paid=await api('collection.recovery.confirm',review.instructions.reconfirm)
-      if(lost){assert.equal(paid.status,'uncertain');paid=await api('collection.reconcile',{request:paid.id})}
+      if(lost){
+        assert.equal(paid.status,'uncertain')
+        assert.equal((await api('collection.reconcile',{request:paid.id})).status,'uncertain','The refusal before it does not say what became of a confirmation still on its way')
+        await edge.finishRecovery();paid=await api('collection.reconcile',{request:paid.id})
+      }
       assert.deepEqual([paid.status,paid.payment_intent_ref,edge.intents.size],['collected',expired.failed.payment_intent_ref,creates])
       assert.equal((await api(`invoices/${expired.source.id}`)).balanceCents,0)
       await api('collection.recovery.confirm',review.instructions.reconfirm,409)

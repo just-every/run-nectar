@@ -132,8 +132,10 @@ export async function paymentRetriesFlow(h,owner,{onState=async()=>{},prepareCol
  await onState({state:'disputed',...held})
  await fresh();await api('cadence.resolve',{dispute:dispute.dispute,outcome:'Quantity agreed'})
  await tick(instant);assert.equal(edge.writes.length,before+1);assert.equal((await api(`invoices/${held.id}`)).balanceCents,0)
- const unknown=await create('processing_error',{recoverAt:2});edge.lose();await tick(instant+4*3600000)
- const after=edge.writes.length;await tick(instant);assert.equal(edge.writes.length,after)
+ const unknown=await create('processing_error',{recoverAt:2});edge.hold();await tick(instant+4*3600000);await tick(instant+60000)
+ // Until Stripe shows this attempt, a read sees only the refusal before it. That says nothing about this one.
+ assert.equal((await api(`invoices/${unknown.id}`)).retry_status,'uncertain')
+ edge.finish();const after=edge.writes.length;await tick(instant);assert.equal(edge.writes.length,after)
  assert.equal((await api(`invoices/${unknown.id}`)).balanceCents,0,'Lost confirmation response reconciles the same intent once')
  await fresh()
  const report=await api('recovery')

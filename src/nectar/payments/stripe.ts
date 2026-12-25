@@ -154,6 +154,10 @@ export async function readIntent(stripe: StripeClient, identity: PaymentIdentity
   return [...found.values()][0]
 }
 
+/** A second confirmation of one payment whose answer was lost may still be on its way for this long. Until then the refusal
+ * Stripe shows may be the one before it, so it proves nothing about this one. */
+export const CONFIRMING_MS = 600_000
+
 /** Definitive refusal requires a current, identity-matched intent and complete
  * charge evidence proving that no succeeded payment exists. Error text is never saved. */
 export async function refusedPayment(stripe: StripeClient, intent: Row, identity: PaymentIdentity) {

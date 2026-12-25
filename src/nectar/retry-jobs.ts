@@ -63,7 +63,7 @@ export async function runPaymentRetries(env:Bindings){
     if(!(error instanceof NativeStripeError)||!error.intentRef)continue
     intent=await readIntent(stripe,identity,error.intentRef,current.claimed_at,at)
    }
-   await settleAutomaticIntent(env,current,stripe,intent,await identityFor(env,current))
+   await settleAutomaticIntent(env,current,stripe,intent,await identityFor(env,current),true)
   }catch(error){
    // Refusal before a durable claim makes no write; an interrupted claimed
    // attempt is reconciled by ordinary collection reads, never repeated.

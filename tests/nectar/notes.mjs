@@ -56,7 +56,11 @@ export async function notesFlow(h, owner) {
 
   const followUp = await h.api('note.add', finance, { kind: 'customer', record: customer, body: 'Follow-up: finance confirmed the renewal call.', mention: [] })
   mailStart = h.mails.length
+  // The mail service took this mention, and saving that failed. The note is saved, and the same call sends nothing more.
+  await h.rejectAudit('note.mention')
   const invoiceNote = await h.api('note.add', finance, { kind: 'invoice', record: invoiceId, body: 'Invoice query <img src=x onerror=alert("CUS002")> resolved.', mention: [accountantMember.id] })
+  await h.rejectAudit(null)
+  assert.equal(invoiceNote.uncertain, true)
   const invoiceMails = h.mails.slice(mailStart)
   assert.equal(invoiceMails.length, 1)
   assert.ok(`${invoiceMails[0].html ?? ''} ${invoiceMails[0].text ?? ''}`.includes(invoicePath))

@@ -1,6 +1,6 @@
 import type { Bindings } from '../auth.server'
 import { operatorMail } from '../mail.server.mjs'
-import { all, commit, now, stmt } from './core'
+import { all, commit, now, savesOutcome, stmt } from './core'
 import { eligibleRecipient, type AlertEvent } from './notifications'
 import { esc } from './ui/html'
 
@@ -22,13 +22,14 @@ export async function deliverAlerts(env: Bindings, event: AlertEvent, subject: s
         try {
           const result = await mail.send({ deliveryId: `notification-${event}-${subject}-${row.member_id}`, from:env.MAIL_FROM,to:[row.email],subject:label,
             text:`${label}. Sign in to review this item:\n${link}`, html:`<p>${esc(label)}.</p><p><a href="${esc(link)}">Sign in to review this item</a></p>`,headers:{'Auto-Submitted':'auto-generated'} })
-          status = result.status === 'accepted' ? 'accepted' : result.status === 'development' ? 'suppressed' : result.status
+          status = result.status === 'accepted' ? 'accepted' : result.status === 'development' ? 'suppressed' : result.status === 'rate_limited' ? 'rejected' : result.status
           provider = result.providerMessageId ?? null
         } catch { status = 'uncertain' }
       }
     }
-    await commit(env,[stmt(env,'UPDATE nc_notifications SET status=?,provider_ref=?,updated_at=? WHERE event=? AND subject=? AND member_id=?',status,provider,now(),event,subject,row.member_id)],
-      {actor:by,action:'notification.delivery',subject,detail:{event,member:row.member_id,status,provider}})
+    // The work this alert is about is saved. An alert whose outcome cannot be saved keeps `sending` and never undoes it.
+    await savesOutcome(commit(env,[stmt(env,'UPDATE nc_notifications SET status=?,provider_ref=?,updated_at=? WHERE event=? AND subject=? AND member_id=?',status,provider,now(),event,subject,row.member_id)],
+      {actor:by,action:'notification.delivery',subject,detail:{event,member:row.member_id,status,provider}}))
   }
 }
 

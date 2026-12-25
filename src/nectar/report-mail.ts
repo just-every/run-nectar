@@ -76,7 +76,7 @@ export async function sendScheduledReports(env: Bindings, instant=Date.now()) {
         try {
           const result=await mail.send({deliveryId:`financial-report-${id}`,from:env.MAIL_FROM,to:[member.email],subject:`Financial reports: ${period}`,
             text:`${figures}\n\nFrozen report and CSV (sign in): ${link}`,html:`<pre>${esc(figures)}</pre><p><a href="${esc(link)}">Sign in for the frozen report and CSV</a></p>`,headers:{'Auto-Submitted':'auto-generated'}})
-          status=result.status==='accepted'?'accepted':result.status==='development'?'suppressed':result.status
+          status=result.status==='accepted'?'accepted':result.status==='development'?'suppressed':result.status==='rate_limited'?'rejected':result.status
           provider=result.providerMessageId??null
         }catch{status='uncertain'}
       }

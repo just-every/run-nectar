@@ -90,7 +90,7 @@ export async function chargeListedBills(env: Bindings, actor: Actor, input: Inpu
     insist(chargeOf(invoice, reviewed.amount_cents, reviewed.payment_method_ref, reviewed.evidence) === charge && reviewed.instructions.confirm, 'native_collection_confirmation_changed', 409)
     return confirmCharge(own, actor, Input.of(reviewed.instructions.confirm), seen)
   })
-  const rows = done.map(({ row, result, refused }) => ({ invoice: row.split('.')[0]!, ...(result ? { status: result.status as string, amountCents: result.amount_cents as number, request: result.id as string, error: result.error_code as string | null } : { status: 'refused', reason: refused }) }))
+  const rows = done.map(({ row, result, refused }) => ({ invoice: row.split('.')[0]!, ...(result ? { status: result.status as string, amountCents: result.amount_cents as number, request: result.id as string, error: result.error_code as string | null, ...(result.instructions.reconcile ? { uncertain: true } : {}) } : { status: 'refused', reason: refused }) }))
   return { collected: rows.filter(row => row.status === 'collected').length, results: rows, ...going('collection.charge', 'charges', rest) }
 }
 

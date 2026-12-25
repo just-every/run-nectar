@@ -2,7 +2,7 @@
 import { nativeCollectionEdge } from './native-collection.mjs'
 export function retryEdge(){
  const base=nativeCollectionEdge(),rules=new Map(),attempts=new Map(),writes=[],delivered=[],events=new Map()
- let instant=Date.parse('2026-10-22T10:00:00Z'),lose=false
+ let instant=Date.parse('2026-10-22T10:00:00Z'),lose=false,hold=false,finish=null
  const bank='synthetic-nectar-retry-bank',mandate='synthetic-nectar-retry-mandate'
  base.customers.get('synthetic-nectar-native-customer-3').method=bank
  const apply=(intent,form)=>{
@@ -34,6 +34,7 @@ export function retryEdge(){
   if(request.method==='POST'&&path.match(/^\/v1\/payment_intents\/[^/]+\/confirm$/)){
    const id=path.split('/').at(-2),intent=structuredClone(base.intents.get(id).value)
    writes.push({id,at:instant,key:request.headers.get('idempotency-key'),form:Object.fromEntries(form)})
+   if(hold){hold=false;finish=()=>apply(intent,form);return new Response(null,{status:503})}
    const result=apply(intent,form)
    if(lose){lose=false;return new Response(null,{status:503})}
    return Response.json(result)
@@ -54,5 +55,7 @@ export function retryEdge(){
   if(success)delete intent.last_payment_error
   else{intent.payment_method=null;intent.last_payment_error={code:'authentication_required',payment_method:{id:method}}}
   base.charges.set(charge,{account:1,value:{object:'charge',id:charge,status:success?'succeeded':'failed',paid:success,captured:success,customer:intent.customer,payment_method:method,payment_intent:id,currency:'usd',amount:intent.amount,amount_captured:success?intent.amount:0,amount_refunded:0,refunded:false,disputed:false,created:instant/1000,livemode:false}})
- },setTime(at){instant=at;base.capturedAt(new Date(at).toISOString())},lose(){lose=true}}
+ },setTime(at){instant=at;base.capturedAt(new Date(at).toISOString())},lose(){lose=true},
+ // A confirmation whose answer is lost before Stripe works on it; finish() lets Stripe do so.
+ hold(){hold=true},finish(){finish()}}
 }

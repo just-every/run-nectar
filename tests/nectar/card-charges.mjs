@@ -86,9 +86,15 @@ export async function cardChargesFlow(h, owner) {
   edge.turnAway(null); edge.customers.get(stripeOf(3)).method = 'synthetic-nectar-book-card-new'
   assert.equal((await api('collection.charge', { charges: [await third()], confirm: true })).results[0].reason, 'native_collection_confirmation_changed')
   assert.ok((await api('proposal.create', { kind: 'amendment', title: 'Pay page', payload: { payment_link: true, invoice: bills[2] } })).id, 'Its pay page can be made')
-  // The same yes from the page itself.
+  // The same yes from the page itself. Stripe takes the charge, its answer is lost and so is the note of that: the charge is
+  // never called refused, sent again charges nothing more, and a look at Stripe settles it.
+  edge.losePayment(); await h.rejectAudit('collection.uncertain')
+  const [unclear] = (await api('collection.charge', { charges: [waits.charge], confirm: true })).results
+  await h.rejectAudit(null)
+  assert.deepEqual([unclear.status, unclear.error, unclear.uncertain], ['uncertain', 'native_payment_unconfirmed', true])
   const posted = await h.raw('/app/do/collection.charge', { cookie: owner, form: new URLSearchParams({ returnTo: '/app/card-charges', charges: waits.charge, confirm: 'true' }) })
   assert.equal(posted.status, 303); assert.match(posted.headers.get('location'), /notice=/)
+  assert.equal((await api('collection.reconcile', { request: unclear.request })).status, 'collected')
   assert.equal((await api(`invoices/${bills[4]}`)).balanceCents, 0)
   assert.equal(edge.intents.size, taken + charges.length + 1)
   console.log(`Linked ${PEOPLE} saved cards and charged ${charges.length} bills in ${goes} requests, once each; one decline stays owed`)

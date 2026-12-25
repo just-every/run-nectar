@@ -20,9 +20,12 @@ import { LEFT_KEY } from './ui/card-charges'
 import { pages, postPages } from './ui/pages'
 import { loadShell } from './ui/shell'
 import { SELF_SERVICE, mfaHold } from './mfa'
+import { NOT_SENT } from './payments/state'
 import { refusalNext } from './refusal-next'
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) => Response.json(body, { status, headers: { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...headers } })
+
+const BROKE_OFF = 'This broke off, and it may have been done. If it sends or charges something, that may have gone. Do not repeat it. Look at the record it is about and at the mail or payment service, and tell the owner.'
 
 export function failure(error: unknown): { code: string; status: number; detail?: unknown; reason?: string } {
   if (error instanceof NectarError) return { code: error.code, status: error.status, detail: error.detail, reason: error.reason }
@@ -71,6 +74,9 @@ export async function nectarResponse(request: Request, original: Bindings): Prom
   } catch (error) {
     const { code, status, detail, reason } = failure(error)
     if (request.body && !request.bodyUsed) await request.arrayBuffer().catch(() => null)
+    // A write that broke off may have been done, or have sent something, before it broke.
+    if (request.method === 'POST' && code === 'internal_error') return api ? json({ error: code, uncertain: true, next: BROKE_OFF }, status)
+      : page('Outcome not known', actor, h`<h1>Outcome not known</h1><p>${BROKE_OFF}</p><p><a class="button" href="/app">Back to your work</a></p>`, { status })
     if (api) return refused(code, status, detail, reason)
     if (status === 404) return page('Not found', actor, h`<h1>Not found</h1><p>There is nothing here you can open.</p><p><a class="button" href="/app">Back to your work</a></p>`, { status: 404 })
     return page('Something went wrong', actor, h`<h1>That did not work</h1><p>${code.replace(/_/g, ' ')}</p><p><a class="button" href="/app">Back to your work</a></p>`, { status })
@@ -124,9 +130,10 @@ async function pageResponse(env: Bindings, actor: Actor, request: Request, url: 
     const returnTo = safeReturnTo(input.text('returnTo', { optional: true, max: 300 }) || '/app', '/app')
     try {
       // An action that answered several lines says in one sentence what became of them.
-      const result = await action(env, actor, input, request) as { id?: string; said?: string; status?: string; request?: string; cancellation?: string; next?: { action?: string; body?: { charges?: string[] } } } | null
+      const result = await action(env, actor, input, request) as { id?: string; said?: string; status?: string; error_code?: string | null; request?: string; cancellation?: string; next?: { action?: string; body?: { charges?: string[] } } } | null
       return redirect(env, returnTo.replace('{id}', encodeURIComponent(result?.id ?? '')).replace('{left}', leftOf(result?.next?.body?.charges)), 'notice', result?.said
-        ?? (result?.status === 'pending' && (result.request || result.cancellation) ? 'Prepared. Nothing changes until this is approved.' : result?.next?.action === 'import.job' ? 'Not finished yet. Check the next step in the move journal.' : 'Saved.'))
+        ?? (result?.status === 'pending' && (result.request || result.cancellation) ? 'Prepared. Nothing changes until this is approved.' : result?.next?.action === 'import.job' ? 'Not finished yet. Check the next step in the move journal.'
+          : ['claimed', 'uncertain'].includes(result?.status ?? '') && result?.error_code !== NOT_SENT ? 'No clear answer came back, so it may have gone. Do not repeat it. Look at the record and at the mail or payment service.' : 'Saved.'))
     } catch (error) {
       const { code, status, reason, detail } = failure(error)
       if (status >= 500) throw error

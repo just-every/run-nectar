@@ -126,11 +126,15 @@ export async function newCardFlow(h, owner) {
     assert.deepEqual([edge.writes.length, charged(), await owed(pair.invoice)], [writes + 1, pair.card.card, 0])
     assert.match(await read(pair.page), /data-bill="paid"/)
   }
-  // The owner's yes never reaches Stripe. Nobody charges again before the check, and the check finds the first refusal, not an open question for good.
+  // The owner's yes never reaches Stripe. Nobody charges again before the check. At once the check cannot know, for the yes may still
+  // be on its way. Ten minutes on it finds the first refusal, not an open question for good.
   const none = await shared2('never'); writes = edge.writes.length; edge.dropNext()
   assert.equal((await (await none.confirm()).json()).status, 'uncertain')
   assert.equal((await send(none.page, 'pay', none.pay)).bills[0].status, 'checking')
   assert.match(await read(none.page), /Do not pay it again/)
+  assert.equal((await own('collection.reconcile', { request: none.first.id })).status, 'uncertain')
+  const settled = first + 10 * 60000
+  edge.setTime(settled); await h.advanceClock(new Date(settled).toISOString())
   assert.equal((await own('collection.reconcile', { request: none.first.id })).status, 'declined')
   assert.equal((await send(none.page, 'pay', none.pay)).bills[0].status, 'refused')
   assert.deepEqual([edge.writes.length, await owed(none.invoice)], [writes, 10000])

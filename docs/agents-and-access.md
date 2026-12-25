@@ -397,7 +397,13 @@ the outstanding amount due.
 - `refused` and `not_sent` mean nothing went. `next` says who settles it. When the
   service refuses for a while, a lasting yes stays: call again later with a new
   `idempotency_key`. A yes for that one mail is used up.
-- `unknown` may have gone, so Nectar does not send it again. Ask the customer.
+- `unknown`, and any refusal or error that says `uncertain`, `execution_failed`
+  or `approval_uncertain`, means the mail may have been sent. Do not repeat it,
+  also not with a new key or another way. Look at the invoice with
+  `nectar.invoice.delivery` or `nectar.reminder.delivery` and at the mail
+  service, and tell the owner. Only when the customer says that a bill never came,
+  send it with `copy: true`. A copy whose outcome is unclear is not followed by
+  another one: a person sends that on the invoice.
 - A refusal names its reason, such as `invoice_already_mailed`,
   `reminder_already_sent`, `invoice_never_mailed` or `cadence_sends_it`. With
   `mail_off` or `invoice_mail_turned_off`, only the owner can change it.
@@ -1525,8 +1531,9 @@ its own grant: no earlier grant includes it, and it cannot send or resend.
   means nothing more goes to them, bills included: the bill stays open, and the
   company says who else should receive it. A new code is shown as it is.
 - `unknown` includes a send in progress and a lost answer. It may have gone, and
-  Nectar will not send it again by itself. Ask the customer; if it did not
-  arrive, a person can send it again on the invoice.
+  Nectar will not send it again by itself. Do not repeat it. Look at the
+  invoice's deliveries and at the mail service, and tell the owner. When it never
+  came, a person can send it again on the invoice.
 - `waiting` has not been sent. A Business Stop holds mail that goes through the
   Business relay. At the relay's sending limit Nectar keeps the mail and sends it
   once by itself when the limit passes. `not_sent` means nothing went out. With

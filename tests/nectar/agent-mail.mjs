@@ -147,6 +147,12 @@ export async function agentMailFlow(say = () => {}) {
     for (const line of ['2 Example Street', 'York YO1 1AA', 'Issued: 1 December 2026', 'Due: 15 December 2026']) assert.ok(words.includes(line), line)
     assert.equal(words[words.indexOf('Invented Bank 00-00-00 12345678') + 1], `Invoice: ${kakapo.number}`, 'the number to quote is beside the bank details')
 
+    // The service took this copy, and saving that failed. No later call sends another, also not on another day.
+    await h.rejectAudit('invoice.delivery.outcome')
+    assert.equal((await call(BILL, { invoice: kakapo.invoice, copy: true })).body.error.data.code, 'execution_failed')
+    await h.rejectAudit(null)
+    assert.match(await refused(BILL, { invoice: kakapo.invoice, copy: true }, 'invoice_copy_unclear'), /uncertain\\*":true/)
+
     // The mail service can refuse for a while, or give no answer. Neither is called sent, and only a refusal is tried again.
     const cy = await bill('Cy')
     h.mailResponses.push({ to: cy.email, status: 429, body: {} })
@@ -171,6 +177,8 @@ export async function agentMailFlow(say = () => {}) {
     for (const row of [dee, eve, gil, uma]) await sent(BILL, { invoice: row.invoice })
     await refused(REMINDER, { invoice: ada.invoice }, 'not_overdue')
     await h.advanceClock('2026-12-19T09:00:00Z')
+    await refused(BILL, { invoice: kakapo.invoice, copy: true }, 'invoice_copy_unclear')
+    assert.equal(mailsTo(kakapo.email).length, 2)
     const late = await held(REMINDER, { invoice: ada.invoice })
     assert.deepEqual([late.shown.ask.title, late.shown.ask.to], ['Mail a payment reminder', [ada.email]])
     assert.match(late.shown.ask.text, /^Reminder: invoice INV-000001 .*was due 15 December 2026\. GBP 92\.00 is still owed\.\n\nHow to pay\nInvented Bank/s)

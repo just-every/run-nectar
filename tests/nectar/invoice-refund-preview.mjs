@@ -137,9 +137,11 @@ export async function invoiceRefundExecutionFlow(h, owner, {account,customerRef,
   assert.deepEqual([JSON.parse(audit[0].detail).preparedBy,JSON.parse(audit[0].detail).approvedBy],[h.vars.OWNER_EMAIL,'synthetic-nectar-refund-finance@example.test'])
   if(processor) {
     const uq=await quote(uncertain,'100','original'), request=await api('invoice.refund.prepare',body(uq))
-    processor.loseNext()
+    // The answer is lost, and saving that fails too: the claim made before the refund still answers, and stands.
+    processor.loseNext();await h.rejectAudit('invoice.refund.outcome')
     const lost=await api('invoice.refund.execute',{refund:request.id,basis:request.basis,confirm:true})
-    assert.equal(lost.status,'uncertain')
+    await h.rejectAudit(null)
+    assert.equal(lost.status,'claimed')
     const writes=processor.refunds.size
     await api('invoice.refund.execute',{refund:request.id,basis:request.basis,confirm:true},409)
   await h.api('invoice.refund.execute',finance,{refund:request.id,basis:request.basis,confirm:true},409)

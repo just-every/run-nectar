@@ -139,8 +139,11 @@ export async function prepaidTopupFlow(h,owner,{onState=async()=>{},acceptAuthor
   const capped=await api('prepaid.topup.run',{authorization:first.authorization.id},409)
   assert.equal(capped.error,'topup_monthly_cap');assert.equal(posts(),before+1,'A second crossing in the same business calendar month stops at the exact signed cap')
   const unknown=rows[1];edge.loseBeforePayment()
+  // The answer is lost, and saving that fails too: the claim made before the charge still answers, and stands.
+  await h.rejectAudit('prepaid.topup.outcome')
   const lost=await api('prepaid.topup.run',{authorization:unknown.authorization.id})
-  assert.equal(lost.status,'uncertain');const afterUnknown=posts(),reads=edge.calls.length
+  await h.rejectAudit(null)
+  assert.equal(lost.status,'claimed');const afterUnknown=posts(),reads=edge.calls.length
   await api('prepaid.topup.run',{authorization:unknown.authorization.id})
   assert.equal((await api('prepaid.topup.reconcile',{claim:lost.id})).status,'uncertain')
   assert.equal(posts(),afterUnknown,'Unknown results never retry the provider write')

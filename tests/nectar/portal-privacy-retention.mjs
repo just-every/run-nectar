@@ -22,7 +22,11 @@ export async function portalPrivacyRetention(h, owner) {
   const request = async session => {
     const before = await api('erasures'), mailCount = h.mails.length
     const ask = async () => assert.equal((await portal(session, '/portal/privacy', { form: new URLSearchParams({ confirm: 'yes' }) })).status, 303)
+    // The mail service takes it, and saving that fails. The page still opens, and no second mail goes.
+    await h.rejectAudit('erasure.mail')
     await Promise.all([ask(), ask()])
+    await h.rejectAudit(null)
+    assert.equal((await portal(session, '/portal/privacy')).status, 200)
     const saved = (await api('erasures')).find(row => !before.some(old => old.id === row.id))
     assert.ok(saved, 'PORT-005 customer form records one new privacy request')
     const mail = h.mails.slice(mailCount).find(message => String(message.text).includes('/erase/'))

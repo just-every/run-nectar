@@ -6,7 +6,7 @@ import type { Bindings } from '../auth.server'
 import { actorLabel, type Actor } from './actor'
 import type { Input } from './input'
 import { clockInstant } from './clock'
-import { canonical, commit, guard, insist, newId, one, stmt, type Row } from './core'
+import { canonical, commit, guard, insist, newId, one, savesOutcome, stmt, type Row } from './core'
 import { automaticReviewGuard, chargePaused, noteBeforeAutomatic } from './charge-review'
 import { moneyHeld, moneyHeldGuard } from './held-credit'
 import { prepaidFundingStatements } from './prepaid-funding'
@@ -75,7 +75,9 @@ export async function chargePrepaidTopup(env:Bindings,actor:Actor,id:string){
     row=await stored(env,id);if(terminal(row))return row
     if(!attempted)return outcome(env,actor,row,{status:'stopped',error_code:'topup_preflight_changed'})
     if(error instanceof NativeStripeError&&error.intentRef){try{return await recordIntent(env,actor,row,selected.stripe,await readIntent(selected.stripe,identity(row,q),error.intentRef,row.claimed_at,clockInstant(env)))}catch{row=await stored(env,id)}}
-    return outcome(env,actor,row,{status:'uncertain',error_code:row.charge_ref?'topup_payment_record_pending':'topup_payment_unconfirmed'})
+    // When this cannot be saved either, the claim stands: the card may have been charged, and later runs only look it up.
+    await savesOutcome(outcome(env,actor,row,{status:'uncertain',error_code:row.charge_ref?'topup_payment_record_pending':'topup_payment_unconfirmed'}))
+    return stored(env,id)
   }
 }
 export async function reconcilePrepaidTopup(env:Bindings,actor:Actor,input:Input){

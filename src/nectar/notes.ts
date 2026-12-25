@@ -2,7 +2,7 @@
 import type { Bindings } from '../auth.server'
 import { operatorMail } from '../mail.server.mjs'
 import { type Role, type Capability, memberCapabilities, type RecordFamily, requireRead, requireAny, actorLabel, type Actor } from './actor'
-import { all, commit, guard, insist, newId, now, one, stmt, type Row } from './core'
+import { all, commit, guard, insist, newId, now, one, savesOutcome, stmt, type Row } from './core'
 import type { Input } from './input'
 import { customerNotes, noteRecord } from './note-records'
 import { esc } from './ui/html'
@@ -59,14 +59,15 @@ export async function addNote(env: Bindings, actor: Actor, input: Input) {
       kind === 'dispute' ? record : null),
     ...members.map(m => stmt(env, "INSERT INTO nc_note_mentions (note_id,member_id,email,status,updated_at) VALUES (?,?,?,'pending',?)", id,m.id,m.email,at)),
   ], { actor: actorLabel(actor), action: 'note.add', subject: id, detail: { customer: target.customerId, kind, record, mentions: ids } })
-  await deliverMentions(env, id, actorLabel(actor), target.href)
-  return { id: target.customerId, note: id }
+  const known = await deliverMentions(env, id, actorLabel(actor), target.href)
+  return { id: target.customerId, note: id, ...(known ? {} : { uncertain: true, said: 'The note is saved. An email about it may have been sent, but its outcome could not be saved. Do not add the note again. Look at the note and at the mail service, and tell the owner.' }) }
 }
 
-/** A claimed delivery is never automatically retried after an uncertain send. */
+/** A claimed delivery is never automatically retried after an uncertain send. False when an outcome could not be saved. */
 async function deliverMentions(env: Bindings, noteId: string, by: string, href: string) {
+  let known = true
   const note = await one(env, 'SELECT * FROM nc_notes WHERE id=?', noteId)
-  if (!note) return
+  if (!note) return known
   const mentions = await all(env, "SELECT * FROM nc_note_mentions WHERE note_id=? AND status='pending'", noteId)
   for (const mention of mentions) {
     const claimed = await env.DB.prepare("UPDATE nc_note_mentions SET status='sending',updated_at=? WHERE note_id=? AND member_id=? AND status='pending' RETURNING member_id")
@@ -86,11 +87,12 @@ async function deliverMentions(env: Bindings, noteId: string, by: string, href: 
       try {
         const result = await mail.send({ deliveryId: `note-${noteId}-${mention.member_id}`, from: env.MAIL_FROM, to: [member.email],
           subject: `Mention on ${note.record_label.replace(/\s+/g, ' ')}`, text, html: `<p>${esc(note.author)} mentioned you on ${esc(note.record_label)}:</p><pre>${esc(note.body)}</pre><p><a href="${esc(link)}">Open record</a></p>`, headers: { 'Auto-Submitted': 'auto-generated' } })
-        status = result.status === 'accepted' ? 'accepted' : result.status === 'development' ? 'suppressed' : result.status === 'rejected' ? 'failed' : result.status
+        status = result.status === 'accepted' ? 'accepted' : result.status === 'development' ? 'suppressed' : ['rejected', 'rate_limited'].includes(result.status) ? 'failed' : result.status
         provider = result.providerMessageId ?? null
       } catch { status = 'uncertain' }
     }
-    await commit(env, [stmt(env, 'UPDATE nc_note_mentions SET status=?,provider_ref=?,updated_at=? WHERE note_id=? AND member_id=?', status,provider,now(),noteId,mention.member_id)],
-      { actor: by, action: 'note.mention', subject: noteId, detail: { member: mention.member_id, status, provider } })
+    known = await savesOutcome(commit(env, [stmt(env, 'UPDATE nc_note_mentions SET status=?,provider_ref=?,updated_at=? WHERE note_id=? AND member_id=?', status,provider,now(),noteId,mention.member_id)],
+      { actor: by, action: 'note.mention', subject: noteId, detail: { member: mention.member_id, status, provider } })) && known
   }
+  return known
 }

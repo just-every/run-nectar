@@ -35,7 +35,7 @@ export async function deliverNexusAlerts(env: Bindings) {
           text: `${figures}\n\nSign in to see economic nexus: ${link}`,
           html: `<p>${esc(figures)}</p><p><a href="${esc(link)}">Sign in to see economic nexus</a></p>`,
           headers: { 'Auto-Submitted': 'auto-generated' } })
-        status = result.status === 'development' ? 'suppressed' : result.status
+        status = result.status === 'development' ? 'suppressed' : result.status === 'rate_limited' ? 'rejected' : result.status
       } catch { status = 'uncertain' }
     }
     await commit(env, [stmt(env, 'UPDATE nc_tax_nexus_alerts SET delivery_status=? WHERE rule_id=? AND milestone=?',

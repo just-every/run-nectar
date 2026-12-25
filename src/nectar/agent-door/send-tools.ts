@@ -17,6 +17,8 @@ export const sendScopes = ['send.bills', 'send.reminders'] as const
 const text = { type: 'string' }, flag = { type: 'boolean' }, uuid = { type: 'string', format: 'uuid' }
 const closed = (properties: Record<string, JsonSchema>, required = Object.keys(properties)) => ({ type: 'object' as const, properties, required, additionalProperties: false })
 
+/** What to do about mail that may have been sent. */
+const UNCLEAR = (read: string) => `Do not repeat it, also not another way. Look at this invoice with ${read} and at the mail service, and tell the owner.`
 type Told = [message: string, next: string]
 /** Why nothing was sent, in words, and who can change it. */
 const REFUSALS: Record<string, Told> = {
@@ -28,7 +30,8 @@ const REFUSALS: Record<string, Told> = {
   mail_off: ['Nectar has no working mail service, so nothing was sent.', 'The owner sets it up or turns it on in this installation’s mail settings. Tell them. Until then a person can share the PDF another way.'],
   business_stopped: ['The Business is stopped, so nothing was sent.', 'Only the owner can start it again.'],
   invoice_resend_with_person: ['A person is reviewing a resend of this invoice in Nectar, so a second one is not sent.', 'Let them finish, or call again when their review has run out after half an hour.'],
-  invoice_mail_unclear: ['An earlier email of this invoice got no clear answer. It may have gone, so it is not sent again.', 'Ask the customer whether they have it. If they do not, call again with copy: true and a new idempotency_key. That mail says it is a copy.'],
+  invoice_mail_unclear: ['An earlier email of this invoice got no clear answer. It may have been sent, so it is not sent again.', `${UNCLEAR('nectar.invoice.delivery')} Only when the customer or the mail service says it never came, call with copy: true and a new idempotency_key. That mail says it is a copy.`],
+  invoice_copy_unclear: ['An earlier copy of this invoice got no clear answer. It may have been sent, so another is not sent.', `${UNCLEAR('nectar.invoice.delivery')} When the customer or the mail service says it never came, a person with approval can send it again on the invoice in Nectar.`],
   customer_said_stop: ['Every address for this customer said they did not ask for this company’s mail, so not even a bill is mailed to them.', 'Send them nothing, by any route. The bill stays open. Ask the company who else should receive its mail.'],
   invoice_copy_just_sent: ['A copy of this invoice went out within the last day, so another is not sent.', 'Read nectar.invoice.delivery to see what became of it.'],
   invoice_already_mailed: ['This invoice was already mailed to every billing address, so it is not sent again.', 'Do not send it another way. If the customer asks for it again, call with copy: true. That mail says it is a copy.'],
@@ -46,21 +49,23 @@ const REFUSALS: Record<string, Told> = {
   cadence_sends_it: ['A reminder schedule the owner approved sends this reminder by itself, so a second one is not sent.', 'Read nectar.reminder.delivery later to see what became of it.'],
   cadence_waits_for_person: ['A reminder schedule the owner set up prepares this reminder, and a person approves it in Nectar. A second one is not sent.', 'Tell a person who handles receivables to approve it under Collections cadences.'],
   reminder_waits: ['The mail service is at its sending limit, so this reminder waits. Nectar sends it by itself when the limit passes.', 'Do not send it another way. Read nectar.reminder.delivery later to see what became of it.'],
-  reminder_unclear: ['This reminder got no clear answer from the mail service. It may have gone, so it is not sent again.', 'Do not send it another way. If the invoice is still unpaid, the next reminder can go from next_reminder_from.'],
+  reminder_unclear: ['This reminder got no clear answer from the mail service. It may have been sent, so it is not sent again.', `${UNCLEAR('nectar.reminder.delivery')} If the invoice is still unpaid, the next reminder can go from next_reminder_from.`],
   reminder_already_sent: ['The reminder for this stage was already sent, so it is not sent again.', 'If the invoice is still unpaid, the next one can go from next_reminder_from. After the last one, a person takes over.'],
   invoice_never_mailed: ['Nectar never mailed this invoice, so a reminder could reach someone who never had the bill.', 'Send the bill first with nectar.invoice.send. If you know the customer got it another way, call again with has_bill: true.'],
   changed_meanwhile: ['The invoice, its customer or its words changed while this was being sent. Nothing was sent.', 'Call again with a new idempotency_key.'],
 }
 /** Refusals that end by themselves or with a setting. */
 const PASSING = ['invoice_mail_turned_off', 'mail_off', 'business_stopped', 'invoice_money_held', 'invoice_resend_with_person', 'invoice_mail_queued']
+/** Refusals about an earlier mail that may have been sent. */
+const MAY_HAVE_GONE = ['invoice_mail_unclear', 'invoice_copy_unclear', 'reminder_unclear']
 const refuse = ({ refused, detail }: NoSend) => {
   const [message, next] = REFUSALS[refused] ?? ['Nectar did not send this.', 'Read nectar.invoice.delivery, or ask a person to look at the invoice in Nectar.']
-  return new ToolRefusal(refused, message, { ...detail, next })
+  return new ToolRefusal(refused, message, { ...detail, ...(MAY_HAVE_GONE.includes(refused) ? { uncertain: true } : {}), next })
 }
 
 const AGAIN = 'Then call nectar.reminder.send again with a new idempotency_key.'
 const reminderNext = (state: DeliveryState, code?: string) =>
-  state === 'unknown' ? 'No clear answer came back, so it may or may not have gone. Nectar sends no second one for this stage. Do not send it another way.'
+  state === 'unknown' ? 'No clear answer came back, so it may have been sent. Nectar sends no second one for this stage. ' + UNCLEAR('nectar.reminder.delivery')
     : code === 'mail_off' ? `${REFUSALS.mail_off.join(' ')}` : deliveryNext(state, code, AGAIN)
 
 type Plan = Pick<InvoiceMailPlan, 'invoice' | 'recipients' | 'subject' | 'text'>
@@ -138,8 +143,8 @@ const withdrawn = (error: unknown) => error instanceof NectarError && error.code
 export const sendTools = (env: Bindings): ToolDefinition[] => [
   sendTool<InvoiceMailPlan>(env, {
     name: 'nectar.invoice.send', title: 'Mail a bill to the customer', scope: 'send.bills', clauses: ['INV-002'],
-    description: 'Mail one issued bill to the customer from Nectar, in Nectar’s own words, with the invoice and how to pay. Then Nectar knows it went, to whom and what came of it. The first bill waits for the owner’s yes to this kind of mail; after a lasting yes later ones go at once. Each address gets a bill once, however often you call. copy: true sends it again on purpose and the mail says it is a copy. status accepted means the mail service took it, never that it was received or read. refused and not_sent mean nothing went; next says who settles it. If Nectar already mailed the bill at issue, this says so. Never mail the bill another way as well.',
-    inputSchema: closed({ invoice: { ...uuid, description: 'The issued invoice’s ID.' }, copy: { ...flag, description: 'Only when the customer asked for the bill again, or an earlier mail got no clear answer.' } }, ['invoice']),
+    description: 'Mail one issued bill to the customer from Nectar, in Nectar’s own words, with the invoice and how to pay. Then Nectar knows it went, to whom and what came of it. Company policy decides whether it goes, and where the policy names no customer mail the first bill waits for the owner’s yes; after a lasting yes later ones go at once. Each address gets a bill once, however often you call. copy: true sends it again on purpose and the mail says it is a copy. status accepted means the mail service took it, never that it was received or read. refused and not_sent mean nothing went; next says who settles it. If Nectar already mailed the bill at issue, this says so. Never mail the bill another way as well.',
+    inputSchema: closed({ invoice: { ...uuid, description: 'The issued invoice’s ID.' }, copy: { ...flag, description: 'Only when the customer asked for the bill again, or an earlier mail got no clear answer and the customer or the mail service says it never came.' } }, ['invoice']),
     outputSchema: closed({ invoice: uuid, number: text, copy: flag, status: { enum: [...DELIVERY_STATES] }, next: text, sends: { type: 'array', items: { type: 'object' } } }),
     words: 'Mail customers the bills Nectar has issued to them, each once per billing address, and a copy when it is asked for.',
     item: ({ current: { message }, invoice }) => message.copy ? `Mail a copy of invoice ${invoice.number}, which says that it is a copy` : `Mail invoice ${invoice.number}, with the invoice itself`,
@@ -151,7 +156,7 @@ export const sendTools = (env: Bindings): ToolDefinition[] => [
   }),
   sendTool<ReminderPlan>(env, {
     name: 'nectar.reminder.send', title: 'Mail a payment reminder', scope: 'send.reminders', clauses: ['AR-001', 'AGENT-003'],
-    description: 'Mail the customer one reminder of one overdue bill from Nectar, with what is paid, what is still owed and how to pay. Reminders are a kind of mail of their own: the first waits for the owner’s yes, and after a lasting yes later ones go at once. One goes at each stage: 1, 7 and 15 days after the due date. None goes when the bill is paid, void, disputed, promised or being collected, or when a reminder schedule the owner approved sends it: the answer then says so. status accepted means the mail service took it, never that it was received or read. Use nectar.reminder.due to find overdue bills. Never remind the customer another way as well.',
+    description: 'Mail the customer one reminder of one overdue bill from Nectar, with what is paid, what is still owed and how to pay. Reminders are a kind of mail of their own: company policy decides whether one goes, and where the policy names no customer mail the first waits for the owner’s yes; after a lasting yes later ones go at once. One goes at each stage: 1, 7 and 15 days after the due date. None goes when the bill is paid, void, disputed, promised or being collected, or when a reminder schedule the owner approved sends it: the answer then says so. status accepted means the mail service took it, never that it was received or read. Use nectar.reminder.due to find overdue bills. Never remind the customer another way as well.',
     inputSchema: closed({ invoice: { ...uuid, description: 'The overdue invoice’s ID.' }, has_bill: { ...flag, description: 'Only after invoice_never_mailed, when you know the customer got the bill another way.' } }, ['invoice']),
     outputSchema: closed({ invoice: uuid, number: text, stage: { type: 'integer' }, status: { enum: [...DELIVERY_STATES] }, reason: { type: ['string', 'null'] }, next: text }),
     words: 'Mail customers a reminder of a bill that is overdue and still owed, at most once 1, 7 and 15 days after its due date.',

@@ -6,6 +6,7 @@ import { nextRetry,DAY } from './retry-policy'
 import { collectionHold } from './cadence-holds'
 import { chargePaused } from './charge-review'
 import { STANDING_NEW_CARD } from './retry-method-recovery'
+import { CONFIRMING_MS,type StripeClient } from './payments/stripe'
 
 export async function retryState(env:Bindings,invoice:string){
  const row=await one(env,`SELECT r.*,a.status AS collection_status,EXISTS(SELECT 1 FROM nc_automatic_collection_authorizations z WHERE z.id=a.id AND z.basis_hash=a.basis_hash) AS authorized,(NOT EXISTS(SELECT 1 FROM nc_card_lifecycle l WHERE l.account_ref=a.account_ref AND l.stripe_customer_ref=a.stripe_customer_ref AND l.payment_method_ref=COALESCE((SELECT json_extract(p.quote_json,'$.method.paymentMethodRef') FROM nc_retry_method_recoveries p JOIN nc_retry_method_recovery_authorizations z ON z.id=p.id WHERE p.collection_id=a.id AND z.status='consumed' AND json_extract(p.quote_json,'$.wordingVersion')=? ORDER BY p.expected_attempt DESC LIMIT 1),a.payment_method_ref) AND l.unusable_at IS NOT NULL) OR EXISTS(SELECT 1 FROM nc_retry_method_recovery_authorizations z WHERE z.collection_id=a.id AND z.status='active')) AS method_allowed FROM nc_retry_series r JOIN nc_automatic_collections a ON a.id=r.collection_id WHERE r.invoice_id=?`,STANDING_NEW_CARD,invoice)
@@ -14,6 +15,13 @@ export async function retryState(env:Bindings,invoice:string){
  const expired=clockInstant(env)>row.deadline
  const allowed=!expired&&row.authorized&&row.method_allowed&&['refused','returned'].includes(row.collection_status)&&row.status==='scheduled'&&!hold.disputedCents&&!hold.hold&&!paused&&hold.collectibleCents>0
  return {attempt_count:row.attempts,next_payment_attempt:allowed?row.next_at:null,retry_status:hold.disputedCents?'disputed':hold.hold??(row.collection_status==='revoked'?'revoked':!row.authorized?'historical':!row.method_allowed?(row.decline_code==='authentication_required'?'requires_authentication':'requires_new_method'):expired&&row.status==='scheduled'?'exhausted':paused&&row.status==='scheduled'?'charge_paused':row.status)}
+}
+/** A retry was confirmed, its answer was lost, and Stripe shows no charge for it yet: its outcome is unknown, never refused. */
+export async function retryUnanswered(env:Bindings,row:Row,stripe:StripeClient,intentRef:string){
+ const open=await one(env,"SELECT attempted_at FROM nc_retry_attempts WHERE collection_id=? AND outcome='claimed'",row.id)
+ if(!open||clockInstant(env)>=open.attempted_at+CONFIRMING_MS)return false
+ const history=await stripe(`/charges?${new URLSearchParams({payment_intent:intentRef,limit:'100'})}`)
+ return !(Array.isArray(history.data)&&history.data.some((charge:Row)=>charge.created*1000>=open.attempted_at-5000))
 }
 export async function recordRetryFailure(env:Bindings,row:Row,code:string){
  const q=automaticQuote(row),at=clockInstant(env),prior=await one(env,'SELECT * FROM nc_retry_series WHERE collection_id=?',row.id)

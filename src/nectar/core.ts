@@ -97,6 +97,12 @@ export async function commit(env: Bindings, statements: D1PreparedStatement[], a
   }
 }
 
+/** Saves what became of something already handed to a mail or payment service. False when that fails: the record made before
+ * the send stands, and it may have gone. The caller says so, never that its work failed, so nobody does it again. */
+export async function savesOutcome(saving: Promise<unknown>) {
+  try { await saving; return true } catch (error) { console.error('nectar_outcome_not_saved', error); return false }
+}
+
 async function commitOnce(env: Bindings, statements: D1PreparedStatement[], audit: Audit | Audit[]) {
   const events = Array.isArray(audit) ? audit : [audit]
   let basis: D1PreparedStatement[] = []

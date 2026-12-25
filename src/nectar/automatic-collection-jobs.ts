@@ -1,7 +1,7 @@
 import { retryAttemptQuote } from './retry-method-recovery'
 import { bankReturnCode } from './retry-policy'
 import { bankNetworkReturnCode, processorReturnStatements } from './processor-returns'
-import { recordRetryFailure,recordRetrySuccess } from './retry-records'
+import { recordRetryFailure,recordRetrySuccess,retryUnanswered } from './retry-records'
 import { unusableMethodGuard } from './card-lifecycle'
 import { refusedPaymentWithLifecycle } from './payments/refusal'
 // Invoice issuance claims once; explicit retry consent governs later confirmations.
@@ -31,8 +31,10 @@ async function outcome(env:Bindings,row:Row,status:string,values:Row={},facts:D1
  {actor:actorLabel(system(row.id)),action:`automatic.collection.${status}`,subject:row.id,detail:{invoice:row.invoice_id,errorCode:values.error_code??null,paymentIntentRef:values.payment_intent_ref??row.payment_intent_ref}})
  return storedAutomaticCollection(env,row.id)
 }
-export async function settleAutomaticIntent(env:Bindings,row:Row,stripe:StripeClient,intent:Row,identity:PaymentIdentity){
+/** `answered` is Stripe's own answer to the attempt. Without it the intent was only read, and may still show the attempt before. */
+export async function settleAutomaticIntent(env:Bindings,row:Row,stripe:StripeClient,intent:Row,identity:PaymentIdentity,answered=false){
  const intentRef=verifyIntent(intent,identity)
+ if(!answered&&intent.status==='requires_payment_method'&&await retryUnanswered(env,row,stripe,intentRef))return automaticView(row)
  if(!row.payment_intent_ref){
   try{row=await outcome(env,row,'uncertain',{payment_intent_ref:intentRef})}catch(error){
    const current=await storedAutomaticCollection(env,row.id)

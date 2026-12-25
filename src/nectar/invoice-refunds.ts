@@ -5,7 +5,7 @@ import type { Bindings } from '../auth.server'
 import { actorLabel, requireMember, requireRead, type Actor } from './actor'
 import { requireBusiness } from './business'
 import { clockInstant } from './clock'
-import { all, canonical, commit, guard, insist, newId, one, parseJson, stmt, type Row } from './core'
+import { all, canonical, commit, guard, insist, newId, one, parseJson, savesOutcome, stmt, type Row } from './core'
 import { modeOf } from './live-payment-links'
 import { paymentMode } from './payment-mode'
 import { creditPolicy } from './credit-policy'
@@ -155,7 +155,9 @@ async function executeInvoiceRefundRequest(env: Bindings, actor: Actor, input: I
   } catch {
     r=await stored(env,r.id)
     if(['completed','failed'].includes(r.status))return view(r)
-    return view(await outcome(env,actor,r,{status:'uncertain',error_code:'invoice_refund_unconfirmed'}))
+    // When this cannot be saved either, the claim stands: the money may have gone back.
+    await savesOutcome(outcome(env,actor,r,{status:'uncertain',error_code:'invoice_refund_unconfirmed'}))
+    return view(await stored(env,r.id))
   }
 }
 export async function reconcileInvoiceRefund(env: Bindings, actor: Actor, input: Input) {

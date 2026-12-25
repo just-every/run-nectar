@@ -9,7 +9,7 @@ import { holdingDisputeSql } from '../balance-sql'
 import { assertMethodUsable, unusableMethodGuard } from '../card-lifecycle'
 import { collectionHold } from '../cadence-holds'
 import { clockInstant } from '../clock'
-import { canonical, commit, fingerprint, guard, insist, newId, one, parseJson, stmt, type Row } from '../core'
+import { canonical, commit, fingerprint, guard, insist, newId, one, parseJson, savesOutcome, stmt, type Row } from '../core'
 import { evidenceGuard, evidenceUnchanged, noteComparisons } from '../charge-review'
 import { moneyHeldGuard } from '../held-credit'
 import { setupOwner, setupOwnerFence } from '../hosted-setup-basis'
@@ -180,6 +180,8 @@ export async function sendClaimedRecovery(env: Bindings, actor: Actor, row: Row,
         return await recordIntentOutcome(env,actor,claimed,selected.stripe,intent,selected.identity)
       } catch { claimed = await storedNativeCollection(env,row.id) }
     }
-    return nativeCollectionView(await changeOutcome(env,actor,claimed,{status:'uncertain',error_code:'native_payment_unconfirmed'},'uncertain'))
+    // When this cannot be saved either, the claim stands: the card may have been charged, and only a look at Stripe settles it.
+    await savesOutcome(changeOutcome(env,actor,claimed,{status:'uncertain',error_code:'native_payment_unconfirmed'},'uncertain'))
+    return nativeCollectionView(await storedNativeCollection(env,row.id))
   }
 }

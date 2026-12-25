@@ -5,7 +5,7 @@ import type { Bindings } from '../auth.server'
 import { actorLabel, type Actor } from './actor'
 import { requireBusiness } from './business'
 import { clockInstant } from './clock'
-import { all, canonical, commit, guard, insist, newId, one, stmt, type Row } from './core'
+import { all, canonical, commit, guard, insist, newId, one, savesOutcome, stmt, type Row } from './core'
 import { localDate } from './dates'
 import { documentNumberAllocation } from './invoice-numbering'
 import { prepaidRevisionGuard } from './prepaid-records'
@@ -88,7 +88,9 @@ export async function executePrepaidRefund(env:Bindings,actor:Actor,id:string){
     return prepaidRefundView(await recordRefund(env,actor,row,selected.stripe,refund))
   }catch{
     row=await storedPrepaidRefund(env,row.id);if(['refunded','failed'].includes(row.status))return prepaidRefundView(row)
-    return prepaidRefundView(await outcome(env,actor,row,{status:attempted?'uncertain':'stopped',error_code:attempted?'prepaid_refund_unconfirmed':'prepaid_refund_preflight_changed'}))
+    // When this cannot be saved either, the claim stands: the money may have gone back.
+    await savesOutcome(outcome(env,actor,row,{status:attempted?'uncertain':'stopped',error_code:attempted?'prepaid_refund_unconfirmed':'prepaid_refund_preflight_changed'}))
+    return prepaidRefundView(await storedPrepaidRefund(env,row.id))
   }
 }
 export async function reconcileRefund(env:Bindings,actor:Actor,id:string){

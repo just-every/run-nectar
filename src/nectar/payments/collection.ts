@@ -6,7 +6,7 @@ import type { Bindings } from '../../auth.server'
 import { actorLabel, requireOwner, type Actor } from '../actor'
 import { requireBusiness } from '../business'
 import { clockInstant } from '../clock'
-import { canonical, commit, fingerprint, guard, insist, newId, one, parseJson, stmt, type Row } from '../core'
+import { canonical, commit, fingerprint, guard, insist, newId, one, parseJson, savesOutcome, stmt, type Row } from '../core'
 import { evidenceGuard, evidenceUnchanged, noteComparisons } from '../charge-review'
 import { moneyHeld, moneyHeldGuard } from '../held-credit'
 import type { Input } from '../input'
@@ -18,7 +18,7 @@ import { replacedBy } from '../standing-authority'
 import { settledPaymentStatements } from './recorded'
 import { nativeCollectionSource, nativeSourceGuard } from './source'
 import { NOT_SENT, notSent, bindingGuard, currentNativeCollection, nativeCollectionRows, nativeCollectionView, paymentIdentity, storedNativeCollection, type NativeCollectionBasis } from './state'
-import { NativeStripeError, capturedPayment, providerUnavailable, readIntent, savedCard, stripeForAccount, verifyIntent } from './stripe'
+import { CONFIRMING_MS, NativeStripeError, capturedPayment, providerUnavailable, readIntent, savedCard, stripeForAccount, verifyIntent } from './stripe'
 
 export { bindNativeCollectionCustomer } from './customer'
 
@@ -174,7 +174,9 @@ export async function confirmCharge(env: Bindings, actor: Actor, input: Input, k
         return await recordIntentOutcome(env, actor, current, selected.stripe, observed, identity)
       } catch { current = await storedNativeCollection(env, row.id) }
     }
-    return nativeCollectionView(await changeOutcome(env, actor, current, { status: 'uncertain', error_code: current.charge_ref ? 'native_payment_record_pending' : 'native_payment_unconfirmed' }, 'uncertain'))
+    // When this cannot be saved either, the claim stands: the card may have been charged, and only a look at Stripe settles it.
+    await savesOutcome(changeOutcome(env, actor, current, { status: 'uncertain', error_code: current.charge_ref ? 'native_payment_record_pending' : 'native_payment_unconfirmed' }, 'uncertain'))
+    return nativeCollectionView(await storedNativeCollection(env, row.id))
   }
 }
 
@@ -186,7 +188,7 @@ export async function reconcileNativeCollection(env: Bindings, actor: Actor, inp
   if (['collected', 'declined', 'customer_action_required'].includes(row.status) || notSent(row)) return nativeCollectionView(row)
   insist(['claimed', 'uncertain'].includes(row.status), 'native_collection_not_reconcilable', 409)
   const { basis } = await currentNativeCollection(env, actor, row, true)
-  const recoveryInFlight = row.status === 'claimed' && !!row.reconfirmation?.claimed_at
+  const recoveryInFlight = !!row.reconfirmation?.claimed_at && clockInstant(env) < row.reconfirmation.claimed_at + CONFIRMING_MS
   try {
     const selected = await stripeForAccount(env, basis.accountRef)
     // After a recovery on another card Stripe names either the new card or, when the request never arrived, the refused one.
