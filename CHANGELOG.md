@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.1.51 — 2026-12-25
+
+**Nectar says when a mail or a charge may already have gone.** When the mail service or Stripe took a request but Nectar could not save the result, it could answer "internal error", "refused" or "declined". An agent or a person who then tried again could mail a customer twice. Now the answer says that it may have gone and what to check. This was found in tests with invented data and no live case is known. No card was charged twice in those tests.
+
+**No second mail by mistake.**
+
+- A copy of a bill whose outcome is unclear, however old, stops the next copy by an agent (`invoice_copy_unclear`). A person decides on the invoice.
+- After an unclear erasure mail, a new erasure request by the owner waits a day.
+- A note, proposal or alert stays saved when its mail has a problem. Before, it could read as an error, and a repeat made a second note and a second mail.
+
+**A late card payment is recorded.** When Stripe gives no answer to a retry or a recovery, the charge stays `uncertain` for ten minutes before it can count as not taken. Before, a retry could read as refused although Stripe took the money a little later, and the bill stayed owed. When several cards are charged together, one result that could not be saved no longer hides the others.
+
+**Look once, after the update.** Open the bills whose card retry was refused or declined without a clear reason, and compare them with Stripe before you ask for the money again.
+
+**What agents do.** With `uncertain: true`, `execution_failed` or `approval_uncertain`, do not repeat the call, also not with a new key. Look at the record and at the mail service or Stripe, and tell the owner.
+
+**Known limits.** When a customer says that a bill never came, an agent can still send one copy after an unclear bill. A new key on a note still adds a second note and mails the team member again. A person can still press **Send it again**. The real Stripe and a real mail service were not used in the tests.
+
+**Upgrade and undo.** There is no migration, setting or new permission after 0.1.50. Back up and switch the whole Worker on the same stores. Coming from 0.1.49 or earlier, do every step for 0.1.50 first: they decide whether a customer is charged by two billers. To go back, run 0.1.50 on the same stores. Its unclear answers and the possible second mails come back. Going back was not rehearsed.
+
+See [the upgrade checks](UPGRADING.md#moving-from-0150-to-0151).
+
 ## 0.1.50 — 2026-12-24
 
 **Nectar asks before it charges a bill that may be paid already.** When Stripe Billing took money for the same days, or the customer has unused money, the automatic charge and its retries now wait for the owner. The owner compares both histories and releases that one bill and amount, or leaves it. A changed amount or a new payment makes it wait again. A bill email, reminder or payment page waits too while the customer's money is undecided. A person uses the money on the bill or chooses **Ask for this bill in full**.

@@ -64,12 +64,13 @@ The agent does the steps below. These are for the owner, and most can be answere
 | [0.1.48](#moving-from-0147-to-0148) | Pause removals and check earlier receipts and settings | Reconcile any loss before resuming | Keep writes and jobs off. Earlier versions can remove settings when records expire |
 | [0.1.49](#moving-from-0148-to-0149) | Stop jobs and writes. Save both journals. Check receipts, settings, approvals and next numbers | Apply 0200, 0201, 0202 before starting the Worker. Review removals, reports, credits and moves before resuming | After Finish or any new writes, keep the latest stores and repair forward |
 | [0.1.50](#moving-from-0149-to-0150) | Pause both billers. Note every automatic charge and retry still to come | Apply 0203. **Before jobs run,** send Stripe's events for moved plans again and decide about money held. New: `read.money_received` | Read only, with jobs and writes off. 0.1.49 charges bills that wait for the owner here |
+| [0.1.51](#moving-from-0150-to-0151) | Answer waiting requests and let running charges settle | Compare bills whose card retry was refused or declined without a clear reason with Stripe | Read an error or a refusal after a send or a charge as possibly done |
 
 **New** names permissions that an agent gets only when the owner gives them.
 
 ### Go back over several versions
 
-For updates through 0.1.48, go straight back to the version you came from. For an update that includes 0200, 0201 or 0202, **stop here** and follow [Recovery after the switch](#recovery-after-the-switch). From 0.1.49 to 0.1.50 only 0203 is new: see [Go back to 0.1.49](#go-back-to-0149). The steps below apply only through 0.1.48. "Restore only signed v0.1.N" in a section below is for an update from that one version. This was tried from 0.1.43 to 0.1.30 and to 0.1.36 on the same local stores, after a few days of new bills, a moved payment, a credit, a write-off and a new key. Two months of billing followed with nothing billed or mailed twice. Only the three planned bills were missing.
+For updates through 0.1.48, go straight back to the version you came from. For an update that includes 0200, 0201 or 0202, **stop here** and follow [Recovery after the switch](#recovery-after-the-switch). 0.1.51 brings no migration. From 0.1.49 to 0.1.50 only 0203 is new: see [Go back to 0.1.49](#go-back-to-0149). The steps below apply only through 0.1.48. "Restore only signed v0.1.N" in a section below is for an update from that one version. This was tried from 0.1.43 to 0.1.30 and to 0.1.36 on the same local stores, after a few days of new bills, a moved payment, a credit, a write-off and a new key. Two months of billing followed with nothing billed or mailed twice. Only the three planned bills were missing.
 
 1. Do the last column of the table, from the newest row to the first one above your old version. Tell the owner which planned bills stop.
 2. Stop the app and back up again. Do not put the older backup back: it lacks everything that happened since.
@@ -87,6 +88,26 @@ For updates through 0.1.48, go straight back to the version you came from. For a
 Steps 3 and 4 also hold for going back one version when that update brought a migration.
 
 The hosted commands were checked against rer's own rules, without a real Cloudflare account. The limits that each section names still hold.
+
+## Moving from 0.1.50 to 0.1.51
+
+There is no migration, setting or new permission.
+
+1. Have the owner answer every waiting request. Let running calls and card
+   charges settle.
+2. [Save the database and objects](docs/backup-and-restore.md#save-a-deployed-copy-before-an-update)
+   and both journals privately. Then switch the whole Worker on the same stores.
+3. List the agent's tools again. With `uncertain: true`, `execution_failed` or
+   `approval_uncertain` a mail or a charge may have gone. Do not repeat it, also
+   not with a new key: look at the record and at the mail service or Stripe, and
+   tell the owner.
+4. Look once at bills whose card retry was refused or declined without a clear
+   reason. Compare them with Stripe before you ask for the money again: an older
+   version could miss a payment that Stripe finished late.
+
+To go back, run 0.1.50 on the same stores. Read an error or a refusal there after
+a send or a charge as possibly done, and check before you repeat it. Going back
+was not rehearsed.
 
 ## Moving from 0.1.49 to 0.1.50
 
