@@ -111,9 +111,7 @@ export async function jobCostFlow(h, owner) {
   assert.equal(errorCode(await call(outside, resume)), 'agents_paused')
   await agent.adopt(autonomousPolicy())
   await nativeExample(h, api, read)
-  const rechecked = { ...cost, checkedAt: '2026-04-01T17:00:00Z' }
-  assert.equal((await read({ ...outside, cost: rechecked })).cost.stale, true)
-  console.log('Job costs through signed MCP passed for outside and prepaid work, corrections, coverage, approval and Pause.')
+  console.log('Job costs through signed MCP passed for outside and prepaid work, metered time across bills, corrections, coverage, approval and Pause.')
 }
 
 async function nativeExample(h, api, read) {
@@ -128,15 +126,15 @@ async function nativeExample(h, api, read) {
     await api('invoice.approve', { invoice, acknowledge: true })
     await api('invoice.finalise', { invoice, issue_date })
   }
-  async function fund(code) {
+  async function fund(code, selectedPrice = price, start = day) {
     const { id: customer } = await api('customer.create', { external_id: code, name: code, billing_email: code + '@example.test' })
-    const { id: subscription } = await api('subscription.create', { customer, start_date: day, price: [price] })
+    const { id: subscription } = await api('subscription.create', { customer, start_date: start, price: [selectedPrice] })
     const { request } = await api('prepaid.prepare', { subscription, mode: 'grant', kind: 'money', source: 'purchase',
-      amount: '20', effective_date: day, expires_date: '2027-01-01', priority: 10, expiry_consent: true })
+      amount: '20', effective_date: start, expires_date: '2027-01-01', priority: 10, expiry_consent: true })
     const { fundingIntent: intent } = await h.api('prepaid.decide', finance, { request, decision: 'approved' })
-    const { invoice } = await api('prepaid.purchase.prepare', { intent, issue_date: day })
-    await issue(invoice, day)
-    const { payment } = await api('payment.record', { customer, amount: '20', received_on: day, method: 'bank_transfer', reference: code })
+    const { invoice } = await api('prepaid.purchase.prepare', { intent, issue_date: start })
+    await issue(invoice, start)
+    const { payment } = await api('payment.record', { customer, amount: '20', received_on: start, method: 'bank_transfer', reference: code })
     await api('payment.allocate', { payment, invoice, amount: '20' })
     await api('prepaid.funding.confirm', { intent, confirm: true })
     return { customer, subscription }
@@ -203,4 +201,41 @@ async function nativeExample(h, api, read) {
   assert.deepEqual([revised.earningsBasis, revised.earned.value, revised.unusedCredit.value, revised.remainder.value],
     ['nectar_prepaid', '8.00', '32.00', '7.985'])
   assert.equal(revised.prepaidActivity.unissuedUsageEvents, 0)
+  const rechecked = { ...cost, checkedAt: '2026-04-01T17:00:00Z' }
+  assert.equal((await read({ ...outside, cost: rechecked })).cost.stale, true)
+
+  // A single reading spans both a shorter reporting window and the next bill.
+  const { id: level } = await api('meter.create', { code: 'gpus', name: 'GPUs held', unit_label: 'GPUs' })
+  const { request } = await api('meter.prepare', { code: 'gpu-hours', name: 'GPU hours', unit_label: 'hours',
+    source_meter: level, definition: { aggregation: 'time_weighted', time_unit: 'hour' } })
+  for (const period of ['2026-01', '2026-02', '2026-03']) await api('meter.preview', { request, customer: paper.customer, period })
+  const hours = await api('meter.activate', { request })
+  const compute = await api('product.create', { code: 'compute', name: 'Compute' })
+  const hourly = await api('price.create', { product: compute.id, kind: 'unit', meter: hours.id, unit_amount: '0.01', taxable: false })
+  const stone = await fund('stone', hourly.id, '2026-04-01')
+  await h.advanceClock('2026-05-01T18:00:00Z')
+  await api('usage.submit', { events: [{ ...event('holding', 'stone', '1', '2026-04-10T07:00:00Z'), meter: 'gpus' }] })
+  const april = { ...reading, from: '2026-04-16', to: '2026-05-01', jobs: { ...jobs, paid: 1, free: 0 } }
+  const openTime = await read(april)
+  pending(openTime, '0.00', 0)
+  assert.equal(openTime.prepaidActivity.earlierUnissuedTimeWeightedUsage, true)
+  const aprilRun = await api('billrun.prepare', { period: '2026-04' })
+  const aprilBills = (await api('runs/' + aprilRun.id)).invoices
+  await issue(aprilBills.find(row => row.customer_id === stone.customer).id, april.to)
+  assert.equal((await read(april)).earned.value, '3.60')
+
+  await h.advanceClock('2026-06-01T18:00:00Z')
+  await api('usage.submit', { events: [event('two', 'paper', '2', '2026-05-05T10:00:00Z')] })
+  const may = { ...april, from: april.to, to: '2026-06-01', jobs: { ...jobs, paid: 3, free: 0 } }
+  const mayRun = await api('billrun.prepare', { period: '2026-05' })
+  const mayBills = (await api('runs/' + mayRun.id)).invoices
+  await issue(mayBills.find(row => row.customer_id === paper.customer).id, may.to)
+  const stillOpen = await read(may)
+  pending(stillOpen, '4.00', 0)
+  assert.equal(stillOpen.prepaidActivity.earlierUnissuedUsageEvents, 0)
+  assert.equal(stillOpen.prepaidActivity.unissuedTimeWeightedUsage, true)
+  await issue(mayBills.find(row => row.customer_id === stone.customer).id, may.to)
+  const complete = await read(may)
+  assert.equal(complete.prepaidActivity.unissuedTimeWeightedUsage, false)
+  assert.deepEqual([complete.earned.value, complete.unusedCredit.value, complete.remainder.value], ['11.44', '35.52', '11.4325'])
 }

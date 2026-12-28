@@ -8,6 +8,7 @@ import { countsRealMoneyOnly, testPayments } from '../payment-mode'
 import { requireBillingRead } from './billing-access'
 import { billingSnapshot, billingTarget, changed, checkBillingTarget, confirmBillingRead } from './billing-evidence'
 import { closed, flag, text } from './book-reads'
+import { openMeteredTime } from './job-time-usage'
 
 export const jobScope = 'read.job_cost'
 const kind = 'job_cost'
@@ -34,6 +35,7 @@ const definition = [
   'One average rate estimates both groups at that rate. Split rates weight each group by its count. Actual bills require matching coverage and counts. Per job divides total cost by all jobs, rounded to six decimals. A stale observation ended over 30 local days ago.',
   'After fees is earned work less work refunds and attributable card fees. Remainder subtracts paid and free costs. Unused credit at the exclusive end stays separate.',
   'For purchased credit, prepaidActivity.recordedDraws shows draws posted so far for these service days, including signed corrections. Usage events cannot establish unbilled job counts.',
+  'A time-weighted reading can keep accruing charges across days and bills with no new event. Check unissuedTimeWeightedUsage in this period and earlierUnissuedTimeWeightedUsage before it, even when both event counts are zero.',
   'Unissued usage in the period leaves earned, afterFees and remainder unknown (unissued_usage). Any unissued usage before the exclusive end leaves unusedCredit unknown, including usage before the period.',
   'Usage charges left on a service bill after draws also prevent an earnings total (uncovered_usage). For mixed payments, chargebacks or unreconciled corrections use one complete outside reading. Nectar cannot detect all gaps.',
   'Unused credit reflects posted refunds, expiry and rollover. External readings are caller assertions. No price changes, accounting entries or settlement verification.',
@@ -61,7 +63,7 @@ function validate(input: JobRead, timezone: string, now: number) {
 async function purchasedCredit(env: Bindings, { from, to, currency }: JobRead, timezone: string): Promise<PrepaidTotals> {
   const realOnly = await countsRealMoneyOnly(env)
   const metered = "('usage','late_usage','overage','metric_usage','prepaid_drawdown')"
-  const totals = await env.DB.prepare(`WITH ledger AS (
+  const ledger = `WITH ledger AS (
     SELECT g.customer_id, g.subscription_id, l.invoice_id, l.service_date,
       COALESCE(l.correction_kind,l.kind) AS kind, l.recognition_cents, l.liability_cents
     FROM nc_prepaid_ledger l JOIN nc_prepaid_grants g ON g.id=l.grant_id
@@ -72,7 +74,8 @@ async function purchasedCredit(env: Bindings, { from, to, currency }: JobRead, t
       AND s.billing_mode='live' AND c.erased_at IS NULL
       AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN (c.id,s.id,i.id,l.invoice_id,g.id,l.id))
       ${realOnly ? `AND f.payment_id NOT IN (${testPayments})` : ''}
-  ), events AS (
+  )`
+  const totals = await env.DB.prepare(`${ledger}, events AS (
     SELECT u.occurred_at, u.invoice_id FROM nc_usage_events u
     WHERE u.customer_id IN (SELECT customer_id FROM ledger)
       AND u.status='active' AND u.occurred_at<?3 AND (u.invoice_id IS NULL OR u.occurred_at>=?4)
@@ -82,15 +85,23 @@ async function purchasedCredit(env: Bindings, { from, to, currency }: JobRead, t
     -- A bill can exceed the credit. Check its metered lines after any
     -- approved correction, without treating tax or a fixed fee as job cost.
     SELECT i.id, (SELECT lines_json FROM nc_usage_replays WHERE invoice_id=i.id ORDER BY id DESC LIMIT 1) AS revised
-    FROM nc_invoices i WHERE i.status='issued' AND i.currency=?1
-      AND i.subscription_id IN (SELECT subscription_id FROM ledger)
-      AND i.id IN (
+    FROM nc_invoices i JOIN nc_subscriptions s ON s.id=i.subscription_id
+    WHERE i.status='issued' AND i.currency=?1 AND s.billing_mode='live'
+      AND i.customer_id IN (SELECT customer_id FROM ledger)
+      AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN (s.id,i.id))
+      AND (i.id IN (
         SELECT invoice_id FROM ledger WHERE kind='drawdown' AND service_date>=?5
         UNION SELECT invoice_id FROM events WHERE invoice_id IS NOT NULL
         UNION SELECT r.invoice_id FROM nc_usage_replays r JOIN nc_invoices original ON original.id=r.invoice_id
           WHERE r.correction_id IN (SELECT invoice_id FROM events)
             AND original.period_start<?2 AND original.period_end>?5
-      )
+      ) OR EXISTS(
+        -- An exhausted balance can leave a whole period with neither a
+        -- draw nor a new event. The service line still records the charge.
+        SELECT 1 FROM nc_invoice_lines l JOIN nc_meters m ON m.id=l.meter_id
+        WHERE l.invoice_id=i.id AND l.kind='metric_usage' AND l.period_start<?2 AND l.period_end>?5
+          AND json_extract(m.metric_plan_json,'$.aggregation')='time_weighted'
+      ))
   )
   SELECT SUM(CASE WHEN service_date>=?5 AND kind='drawdown' THEN recognition_cents END) AS draws,
     SUM(liability_cents) AS unused,
@@ -102,11 +113,12 @@ async function purchasedCredit(env: Bindings, { from, to, currency }: JobRead, t
         WHERE json_extract(value,'$.kind') IN ${metered}) END > 0) AS uncovered
     FROM ledger`)
     .bind(currency, to, zonedStart(to, timezone), zonedStart(from, timezone), from)
-    .first<Omit<PrepaidTotals, 'testPayments'>>()
+    .first<Omit<PrepaidTotals, 'testPayments' | 'unissuedTime' | 'earlierTime'>>()
   if (!totals || Object.values(totals).some(n => n !== null && !Number.isSafeInteger(n)) || (totals.unused ?? 0) < 0) {
     throw new ToolRefusal('book_read_unavailable', 'Cannot verify the prepaid ledger.')
   }
-  return { ...totals, testPayments: realOnly ? 'excluded' : 'included' }
+  const time = await openMeteredTime(env, ledger, currency, from, to, timezone)
+  return { ...totals, ...time, testPayments: realOnly ? 'excluded' : 'included' }
 }
 
 async function evidence(env: Bindings, ctx: ToolContext, args: Record<string, unknown>) {
@@ -144,6 +156,7 @@ export const jobCost = (env: Bindings) => defineTool({
     prepaidTestPayments: { enum: ['included', 'excluded', null] },
     prepaidActivity: { anyOf: [closed({
       recordedDraws: figure, unissuedUsageEvents: count, earlierUnissuedUsageEvents: count, unbilledJobs: missing,
+      unissuedTimeWeightedUsage: flag, earlierUnissuedTimeWeightedUsage: flag,
     }), { type: 'null' }] },
     earned: figure, refunds: figure, cardFees: figure, unusedCredit: figure, afterFees: figure, remainder: figure,
     cost: { anyOf: [{ ...closed({ ...reading, stale: flag }), required: [...costRequired, 'stale'] }, { type: 'null' }] },

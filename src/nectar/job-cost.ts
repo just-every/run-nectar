@@ -27,6 +27,8 @@ export type PrepaidTotals = {
   unused: number | null
   unissued: number
   earlier: number
+  unissuedTime: boolean
+  earlierTime: boolean
   uncovered: number
   testPayments: 'included' | 'excluded'
 }
@@ -97,11 +99,11 @@ export function jobReport(input: JobRead, timezone: string, asOf: string, prepai
   const cents = (amount: number | null, missing: string) => amount === null ? unknown(missing)
     : known(BigInt(amount) * (SCALE / 100n), 'actual')
   const earned = !prepaid ? outside('earned')
-    : prepaid.unissued ? unknown('unissued_usage')
+    : prepaid.unissued || prepaid.unissuedTime ? unknown('unissued_usage')
     : prepaid.uncovered ? unknown('uncovered_usage')
     : cents(prepaid.draws, 'no_recorded_drawdown')
   const unusedCredit = !prepaid ? outside('unusedCredit')
-    : prepaid.unissued || prepaid.earlier ? unknown('unissued_usage')
+    : prepaid.unissued || prepaid.earlier || prepaid.unissuedTime || prepaid.earlierTime ? unknown('unissued_usage')
     : cents(prepaid.unused, 'no_purchased_credit_ledger')
   const refunds = outside('refunds'), cardFees = outside('cardFees')
   const net = subtract(subtract(earned, refunds), cardFees)
@@ -116,6 +118,7 @@ export function jobReport(input: JobRead, timezone: string, asOf: string, prepai
     prepaidActivity: prepaid ? {
       recordedDraws: show(cents(prepaid.unused === null ? null : prepaid.draws ?? 0, 'no_purchased_credit_ledger')),
       unissuedUsageEvents: prepaid.unissued, earlierUnissuedUsageEvents: prepaid.earlier,
+      unissuedTimeWeightedUsage: prepaid.unissuedTime, earlierUnissuedTimeWeightedUsage: prepaid.earlierTime,
       unbilledJobs: observed(undefined, 'usage_events_do_not_count_jobs'),
     } : null,
     earningsBasis: prepaid ? 'nectar_prepaid' : 'external',

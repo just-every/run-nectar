@@ -11,7 +11,9 @@ export interface LifecycleInterval {
   creditUnused?: boolean
 }
 
-function checkInterval(interval: LifecycleInterval): void {
+type DateInterval = Pick<LifecycleInterval, 'from' | 'to'>
+
+function checkInterval(interval: DateInterval): void {
   requireDate(interval.from, 'interval_from')
   if (interval.to !== null) {
     requireDate(interval.to, 'interval_to')
@@ -27,7 +29,7 @@ export function blockedAt(day: string, intervals: readonly LifecycleInterval[]):
 }
 
 /** Subtract the union of all intervals, without modifying the caller's list. */
-export function activeSegments(from: string, to: string, intervals: readonly LifecycleInterval[]): [string, string][] {
+export function activeSegments(from: string, to: string, intervals: readonly DateInterval[]): [string, string][] {
   requireDate(from, 'from')
   requireDate(to, 'to')
   insist(from <= to, 'invalid_interval_order')

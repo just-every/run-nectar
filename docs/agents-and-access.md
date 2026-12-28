@@ -344,11 +344,13 @@ awaiting issue for customers with purchased credit in this currency.
 
 - `recordedDraws` shows the amount posted so far for service in the period.
   Never subtract the cost of all jobs from a partial amount.
-- If `unissuedUsageEvents` is positive, `earned`, `afterFees` and
-  `remainder` are unknown with reason `unissued_usage`. The same reason
-  applies to `unusedCredit` if any event is pending before the exclusive
-  end. `earlierUnissuedUsageEvents` counts those before the start. On their
-  own they leave this period's earnings available.
+- Check `unissuedUsageEvents` and `unissuedTimeWeightedUsage` together.
+  A positive count or a true flag leaves `earned`, `afterFees`, `remainder`
+  and `unusedCredit` unknown with reason `unissued_usage`.
+- `earlierUnissuedUsageEvents` and `earlierUnissuedTimeWeightedUsage`
+  cover service before the start. Earlier work alone leaves the closing
+  credit unknown. A reading that continues into this period can also
+  keep this period's earnings open.
 - A meter can combine many jobs in one event or measure time or data.
   `unbilledJobs` stays unknown. Get the job count from the product.
   An event without a matching price can keep the reading incomplete.
@@ -359,11 +361,25 @@ is 0.0375 USD. Before issue, the recorded draws are 0.00 USD and there is
 no earnings total. With only one bill issued, even a known draw of 4 USD
 still leaves the remainder unknown.
 
+**A meter can keep running without a new event.** Suppose a customer
+starts using one GPU in March and keeps it through April at 0.05 USD
+an hour. Even after March is billed, April has 720 hours to bill. Nectar
+checks each time-weighted price for service outside its issued bills.
+It respects pauses and the meter’s filters. A draft or approval leaves
+that time open.
+
+If another customer has already used 6 USD of credit in April,
+`recordedDraws` shows 6.00 and `unissuedUsageEvents` can be zero.
+With `unissuedTimeWeightedUsage` true, a 20 USD cost bill gives no
+remainder yet. When the 36 USD draw posts, the same reading with no
+refunds or fees shows 42 USD earned and 22 USD left after costs.
+
 **Check coverage after issue.** A customer might use 24 USD of service
 against 20 USD of credit. If a service bill still has a metered charge
 after credit, Nectar returns `uncovered_usage` for earnings, after fees
 and remainder. The check covers the bill as a whole, so a shorter window
-touching it can also be uncertain. It cannot detect every sale elsewhere,
+touching it can also be uncertain. It includes a metered charge on a
+second live plan for the same customer. It cannot detect every sale elsewhere,
 unrelated meter, adjustment or chargeback. For mixed payments use one
 reconciled outside reading covering all work. Include a reversed payment
 against earnings only once. A chargeback does not update the prepaid
@@ -385,8 +401,9 @@ entries. The usual approval and audit records remain.
 paid jobs and two free jobs as one sensitive read. On push, Verify runs
 `jobCostFlow` after `delegatedReadsFlow` in the same journey. Each uses a
 separate disposable Worker. The report checks cover missing costs, an open
-cycle, a second bill awaiting issue, mixed payment, an approved correction
-and refusal to reuse approval with changed inputs.
+cycle, a second bill awaiting issue, a reading that spans two bills,
+mixed payment, an approved correction and refusal to reuse approval
+with changed inputs.
 
 From the seed root with Node 22.20.0, run the checks individually.
 
