@@ -330,16 +330,22 @@ Approval and audit records follow the usual rules. Withdraw the grant to
 end access. To roll back the feature, restore the previous build after
 withdrawing the grant and resolving outstanding holds. No migration is needed.
 
-**Reproduce locally.** From the seed root with Node 22.20.0, run the two
-focused journeys below. They create fictional records on disposable built
-Workers, exercise signed discovery and calls, and close their installations.
+**Reproduce locally.** Agent door conformance checks the example with four
+paid jobs and two free jobs as one sensitive read. On push, Verify runs
+`jobCostFlow` after `delegatedReadsFlow` in the same journey. Each uses a
+separate disposable Worker. The report checks cover missing costs for free
+jobs, a corrected bill and refusal to reuse approval with changed inputs.
+
+From the seed root with Node 22.20.0, run the checks individually.
 
 ```sh
 npm_config_ignore_scripts=false corepack pnpm@10.12.4 install --frozen-lockfile
 corepack pnpm@10.12.4 run typecheck
 corepack pnpm@10.12.4 run build:app
+node node_modules/@runeditrun/rer/cli/agent-door.mjs "$PWD"
 node tests/nectar/clause-runner.mjs job-cost jobCostFlow
 node tests/nectar/clause-runner.mjs delegated-reads delegatedReadsFlow
+node scripts/test-budget.mjs
 node scripts/contract-docs.mjs check
 node node_modules/@runeditrun/rer/edition-authoring/cli.mjs check
 ```

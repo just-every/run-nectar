@@ -974,6 +974,47 @@
       ]
     },
     {
+      "id": "job-cost",
+      "tool": "nectar.jobs.cost",
+      "args": {
+        "from": "2026-02-01",
+        "to": "2026-03-01",
+        "currency": "USD",
+        "jobs": {
+          "source": "render-log.v1",
+          "paid": 4,
+          "free": 2
+        },
+        "cost": {
+          "from": "2026-02-01",
+          "to": "2026-03-01",
+          "currency": "USD",
+          "source": "compute.v1",
+          "checkedAt": "2026-03-01T08:00:00Z",
+          "basis": "average",
+          "all": "0.0025"
+        },
+        "money": {
+          "source": "outside-seller.v1",
+          "currency": "USD",
+          "status": "actual",
+          "earned": "10",
+          "refunds": "1.25",
+          "cardFees": "0.30",
+          "unusedCredit": "80"
+        }
+      },
+      "expect": [
+        {
+          "class": "sensitive",
+          "facts": {
+            "kind": "job_cost",
+            "measure": 1
+          }
+        }
+      ]
+    },
+    {
       "id": "trial-outcomes",
       "tool": "nectar.trials.outcomes",
       "args": {

@@ -190,7 +190,7 @@
       "executable": false
     },
     "agent-surface.json": {
-      "sha256": "62d1265ff4bfef4baf74c322a4cdb1ae61e176ae37ede49da1bfe1676f36c1ba",
+      "sha256": "a1d8c74f594420899884ca3762fba98e5b34a809d4b93b985998088d385700c5",
       "executable": false
     },
     "AGENTS.consumer.md": {
@@ -234,7 +234,7 @@
       "executable": false
     },
     "docs/agents-and-access.md": {
-      "sha256": "dc34cee3b89a1bca286ae9a77c01691c5721e674f2d45fe8fde0f8d757bb2799",
+      "sha256": "f7ff89380a67ec9710ef76c798a963a226aeea4d45f8ede43a4d2b0ac0be0c77",
       "executable": false
     },
     "docs/backup-and-restore.md": {
@@ -8610,7 +8610,7 @@
       "executable": false
     },
     "tests/nectar/isolated-cases.mjs": {
-      "sha256": "5faef80e4160e6f5486e27b03e060c9430bde4d162dae0320aedfe007cfad264",
+      "sha256": "2e3f2be301f1146ce312784154b44639c840d6fd617af2db9ca7df4b276624f7",
       "executable": false
     },
     "tests/nectar/isolated.mjs": {

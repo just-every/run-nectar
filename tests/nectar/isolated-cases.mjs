@@ -44,7 +44,7 @@ export const isolatedJourneys = [
   { file: 'confirmed-collections', name: 'confirmedCollectionsFlow', load: () => import('./confirmed-collections.mjs') },
   { file: 'book-reads', name: 'bookPlanningFlow', load: () => import('./book-reads.mjs') },
   { file: 'book-reads', name: 'bookReconciliationFlow', load: () => import('./book-reads.mjs') },
-  { file: 'delegated-reads', name: 'delegatedReadsFlow', load: () => import('./delegated-reads.mjs') },
+  { file: 'delegated-reads', name: 'delegatedReadsFlow', load: loadDelegatedReads },
   { file: 'reminder-delivery', name: 'reminderDeliveryFlow', load: () => import('./reminder-delivery.mjs') },
   { file: 'reminder-due', name: 'reminderDueFlow', load: () => import('./reminder-due.mjs') },
   { file: 'trial-staff', name: 'trialStaffFlow', load: () => import('./trial-staff.mjs') },
@@ -66,3 +66,17 @@ export const isolatedJourneys = [
   { file: 'move-edges', name: 'moveEdgesFlow', load: () => import('./move-edges.mjs') },
   { file: 'refund-credits-euro', name: 'euroRefundCreditFlow', load: () => import('./refund-credits-euro.mjs') },
 ]
+
+// The delegation checks end with Stop on a UTC installation. Run the report
+// in the same Verify journey with its own clock and Los Angeles billing days.
+async function loadDelegatedReads() {
+  const reads = await import('./delegated-reads.mjs')
+  const { runIsolated } = await import('./isolated.mjs')
+  return {
+    ...reads,
+    async delegatedReadsFlow(h, owner) {
+      await reads.delegatedReadsFlow(h, owner)
+      await runIsolated('job-cost', 'jobCostFlow', () => import('./job-cost.mjs'))
+    },
+  }
+}
