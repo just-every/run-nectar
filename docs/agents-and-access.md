@@ -374,6 +374,12 @@ With `unissuedTimeWeightedUsage` true, a 20 USD cost bill gives no
 remainder yet. When the 36 USD draw posts, the same reading with no
 refunds or fees shows 42 USD earned and 22 USD left after costs.
 
+**A late reading can change an issued bill.** If the customer released
+that GPU on March 31 but only reported it on May 1, the April bill still
+shows a 36 USD draw. The event belongs to March and the April time flag
+is true. Earnings and remainder stay unknown while the correction waits.
+After approval, check April again. The GPU earned nothing that month.
+
 **Check coverage after issue.** A customer might use 24 USD of service
 against 20 USD of credit. If a service bill still has a metered charge
 after credit, Nectar returns `uncovered_usage` for earnings, after fees
@@ -402,8 +408,8 @@ paid jobs and two free jobs as one sensitive read. On push, Verify runs
 `jobCostFlow` after `delegatedReadsFlow` in the same journey. Each uses a
 separate disposable Worker. The report checks cover missing costs, an open
 cycle, a second bill awaiting issue, a reading that spans two bills,
-mixed payment, an approved correction and refusal to reuse approval
-with changed inputs.
+mixed payment, an approved correction, a late reading that resets the
+next month's usage to zero and refusal to reuse approval with changed inputs.
 
 From the seed root with Node 22.20.0, run the checks individually.
 

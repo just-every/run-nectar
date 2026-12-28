@@ -16,7 +16,7 @@ type TimedItem = {
 // A billed snapshot can still measure service on the next bill. Subtract
 // only issued service periods for this price, leaving gaps between bills.
 // A draft, another price on the same invoice or a credit purchase closes none.
-async function openTime(env: Bindings, item: TimedItem, currency: string, boundary: number, timezone: string) {
+async function openTime(env: Bindings, item: TimedItem, currency: string, boundary: number, timezone: string, pending: boolean) {
   const [history, issued] = await Promise.all([
     lifecycleHistory(env, item.subscription),
     all<Days>(env, `SELECT DISTINCT l.period_start AS "from", l.period_end AS "to"
@@ -26,20 +26,32 @@ async function openTime(env: Bindings, item: TimedItem, currency: string, bounda
         AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN (i.id,l.id))`,
     item.subscription, currency, item.price, item.end, item.start),
   ])
-  const gaps = activeSegments(item.start, item.end, [...issued, ...lifecycleIntervals(history)])
-  if (!gaps.length) return
-  const active = gaps.map(([a, b]) => ({ from: zonedStart(a, timezone), to: zonedStart(b, timezone) }))
-  const start = active[0].from, end = active.at(-1)!.to
+  const pauses = lifecycleIntervals(history)
+  const service = (covered: Days[]) => activeSegments(item.start, item.end, [...pauses, ...covered])
+    .map(([a, b]) => ({ from: zonedStart(a, timezone), to: zonedStart(b, timezone) }))
+  const gaps = service(issued)
+  if (!gaps.length && !pending) return
+  const start = zonedStart(item.start, timezone), end = zonedStart(item.end, timezone)
   const events = await metricEvents(env, item.customer, item.source, end)
   const plan: MetricPlan = JSON.parse(item.plan), dimensions = canonical(JSON.parse(item.dimensions))
-  // Use the invoice engine's actual predecessors, resets, entity selection,
-  // filters and dimensions. No rate, bill or job count is inferred here.
-  const used = (from: number, to: number) => from < to && aggregateMetric(plan, events, { from, to, active })
-    .some(row => canonical(row.dimensions) === dimensions && row.exact.numerator !== '0')
-  return { current: used(Math.max(start, boundary), end), earlier: used(start, Math.min(end, boundary)) }
+  const posted = events.filter(event => event.invoiceId !== null)
+  const active = posted.length === events.length ? [] : service([])
+  function awaiting(from: number, to: number) {
+    if (from >= to) return false
+    const measure = (readings: typeof events, intervals: typeof gaps) =>
+      aggregateMetric(plan, readings, { from, to, active: intervals }).find(row => canonical(row.dimensions) === dimensions)
+    const open = gaps.length ? measure(events, gaps) : undefined
+    if (open && open.exact.numerator !== '0') return true
+    if (!active.length) return false
+    // A late reading can replace the opening state of an already issued
+    // bill, even by resetting it to zero or moving it out of this price.
+    // Compare the engine's quantities and contributing events on active days.
+    return canonical(measure(events, active) ?? null) !== canonical(measure(posted, active) ?? null)
+  }
+  return { current: awaiting(Math.max(start, boundary), end), earlier: awaiting(start, Math.min(end, boundary)) }
 }
 
-export async function openMeteredTime(env: Bindings, ledger: string, currency: string, from: string, to: string, timezone: string) {
+export async function openMeteredTime(env: Bindings, ledger: string, currency: string, from: string, to: string, timezone: string, pending: boolean) {
   const items = await all<TimedItem>(env, `${ledger}, funded AS (
       SELECT customer_id, MIN(service_date) AS since FROM ledger GROUP BY customer_id
     ), timed AS (
@@ -54,6 +66,6 @@ export async function openMeteredTime(env: Bindings, ledger: string, currency: s
         AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN (s.id,t.id))
     ) SELECT * FROM timed WHERE start<end`, currency, to)
   const together = readsTogether(env), boundary = zonedStart(from, timezone)
-  const usage = await Promise.all(items.map(item => openTime(together, item, currency, boundary, timezone)))
+  const usage = await Promise.all(items.map(item => openTime(together, item, currency, boundary, timezone, pending)))
   return { unissuedTime: usage.some(row => row?.current), earlierTime: usage.some(row => row?.earlier) }
 }

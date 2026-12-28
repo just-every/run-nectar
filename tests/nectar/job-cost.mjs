@@ -238,4 +238,19 @@ async function nativeExample(h, api, read) {
   const complete = await read(may)
   assert.equal(complete.prepaidActivity.unissuedTimeWeightedUsage, false)
   assert.deepEqual([complete.earned.value, complete.unusedCredit.value, complete.remainder.value], ['11.44', '35.52', '11.4325'])
+
+  // Both bills are issued. An April release reported in June removes May's entire GPU charge.
+  await api('usage.submit', { events: [{ ...event('released', 'stone', '0', '2026-04-30T07:00:00Z'), meter: 'gpus' }] })
+  const waiting = await read(may)
+  pending(waiting, '11.44', 0)
+  assert.equal(waiting.prepaidActivity.earlierUnissuedUsageEvents, 1)
+  assert.equal(waiting.prepaidActivity.unissuedTimeWeightedUsage, true)
+  const release = await api('usage.correction.prepare', { subscription: stone.subscription, from_period: '2026-04',
+    through_period: '2026-05', void_event_ids: [], add_event_ids: ['released'],
+    reason: 'Late reading', explanation: 'The scheduler recorded the release on April 30.' })
+  pending(await read(may), '11.44', 0)
+  await h.api('usage.correction.decide', finance, { correction: release.id, decision: 'approved' })
+  const corrected = await read(may)
+  assert.equal(corrected.prepaidActivity.unissuedTimeWeightedUsage, false)
+  assert.deepEqual([corrected.earned.value, corrected.unusedCredit.value, corrected.remainder.value], ['4.00', '43.20', '3.9925'])
 }

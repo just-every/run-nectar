@@ -36,6 +36,7 @@ const definition = [
   'After fees is earned work less work refunds and attributable card fees. Remainder subtracts paid and free costs. Unused credit at the exclusive end stays separate.',
   'For purchased credit, prepaidActivity.recordedDraws shows draws posted so far for these service days, including signed corrections. Usage events cannot establish unbilled job counts.',
   'A time-weighted reading can keep accruing charges across days and bills with no new event. Check unissuedTimeWeightedUsage in this period and earlierUnissuedTimeWeightedUsage before it, even when both event counts are zero.',
+  'A late reading can change the opening level on an issued bill. Treat affected days as open until the correction clears.',
   'Unissued usage in the period leaves earned, afterFees and remainder unknown (unissued_usage). Any unissued usage before the exclusive end leaves unusedCredit unknown, including usage before the period.',
   'Usage charges left on a service bill after draws also prevent an earnings total (uncovered_usage). For mixed payments, chargebacks or unreconciled corrections use one complete outside reading. Nectar cannot detect all gaps.',
   'Unused credit reflects posted refunds, expiry and rollover. External readings are caller assertions. No price changes, accounting entries or settlement verification.',
@@ -117,7 +118,7 @@ async function purchasedCredit(env: Bindings, { from, to, currency }: JobRead, t
   if (!totals || Object.values(totals).some(n => n !== null && !Number.isSafeInteger(n)) || (totals.unused ?? 0) < 0) {
     throw new ToolRefusal('book_read_unavailable', 'Cannot verify the prepaid ledger.')
   }
-  const time = await openMeteredTime(env, ledger, currency, from, to, timezone)
+  const time = await openMeteredTime(env, ledger, currency, from, to, timezone, totals.unissued + totals.earlier > 0)
   return { ...totals, ...time, testPayments: realOnly ? 'excluded' : 'included' }
 }
 
