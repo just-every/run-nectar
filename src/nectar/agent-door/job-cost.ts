@@ -2,7 +2,7 @@ import type { Bindings } from '../../auth.server'
 import { defineTool, ToolRefusal, type ToolContext } from '../../modules/agent-door/index.ts'
 import { clockInstant } from '../clock'
 import { BILLING_CURRENCIES } from '../currency'
-import { localDate } from '../dates'
+import { localDate, zonedStart } from '../dates'
 import { jobReport, type JobRead, type PrepaidTotals } from '../job-cost'
 import { countsRealMoneyOnly, testPayments } from '../payment-mode'
 import { requireBillingRead } from './billing-access'
@@ -33,8 +33,10 @@ const definition = [
   'One currency in major units, local dates [from,to). Counts come only from product readings.',
   'One average rate estimates both groups at that rate. Split rates weight each group by its count. Actual bills require matching coverage and counts. Per job divides total cost by all jobs, rounded to six decimals. A stale observation ended over 30 local days ago.',
   'After fees is earned work less work refunds and attributable card fees. Remainder subtracts paid and free costs. Unused credit at the exclusive end stays separate.',
-  'The local prepaid ledger supplies only recorded purchased-credit drawdowns and their corrections by service day. Closing liability reflects posted unused-credit refunds, expiry and rollover. Availability and cash may differ.',
-  'External readings are caller assertions. No accounting entries or settlement verification.',
+  'For purchased credit, prepaidActivity.recordedDraws shows draws posted so far for these service days, including signed corrections. Usage events cannot establish unbilled job counts.',
+  'Unissued usage in the period leaves earned, afterFees and remainder unknown (unissued_usage). Any unissued usage before the exclusive end leaves unusedCredit unknown, including usage before the period.',
+  'Usage charges left on a service bill after draws also prevent an earnings total (uncovered_usage). For mixed payments, chargebacks or unreconciled corrections use one complete outside reading. Nectar cannot detect all gaps.',
+  'Unused credit reflects posted refunds, expiry and rollover. External readings are caller assertions. No price changes, accounting entries or settlement verification.',
 ].join(' ')
 
 function validate(input: JobRead, timezone: string, now: number) {
@@ -54,22 +56,53 @@ function validate(input: JobRead, timezone: string, now: number) {
   }
 }
 
-// Use one snapshot, with no joins that multiply ledger entries. SUM over no
-// evidence stays null. A grant or breakage is never a job or a service draw.
-async function purchasedCredit(env: Bindings, { from, to, currency }: JobRead): Promise<PrepaidTotals> {
+// Aggregate each ledger entry and each event once, even with several grants
+// per customer. Usage belongs to a customer, with no guaranteed job mapping.
+async function purchasedCredit(env: Bindings, { from, to, currency }: JobRead, timezone: string): Promise<PrepaidTotals> {
   const realOnly = await countsRealMoneyOnly(env)
-  const totals = await env.DB.prepare(`SELECT
-    SUM(CASE WHEN l.service_date >= ? AND COALESCE(l.correction_kind,l.kind)='drawdown' THEN l.recognition_cents END) earned,
-    SUM(l.liability_cents) unused
+  const metered = "('usage','late_usage','overage','metric_usage','prepaid_drawdown')"
+  const totals = await env.DB.prepare(`WITH ledger AS (
+    SELECT g.customer_id, g.subscription_id, l.invoice_id, l.service_date,
+      COALESCE(l.correction_kind,l.kind) AS kind, l.recognition_cents, l.liability_cents
     FROM nc_prepaid_ledger l JOIN nc_prepaid_grants g ON g.id=l.grant_id
     JOIN nc_invoices i ON i.id=g.purchase_invoice_id
     JOIN nc_subscriptions s ON s.id=g.subscription_id JOIN nc_customers c ON c.id=g.customer_id
     JOIN nc_prepaid_funding_intents f ON f.id=g.funding_id
-    WHERE g.source='purchase' AND i.currency=? AND i.status='issued' AND l.service_date<?
+    WHERE g.source='purchase' AND i.currency=?1 AND i.status='issued' AND l.service_date<?2
       AND s.billing_mode='live' AND c.erased_at IS NULL
       AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN (c.id,s.id,i.id,l.invoice_id,g.id,l.id))
-      ${realOnly ? `AND f.payment_id NOT IN (${testPayments})` : ''}`)
-    .bind(from, currency, to).first<{ earned: number | null; unused: number | null }>()
+      ${realOnly ? `AND f.payment_id NOT IN (${testPayments})` : ''}
+  ), events AS (
+    SELECT u.occurred_at, u.invoice_id FROM nc_usage_events u
+    WHERE u.customer_id IN (SELECT customer_id FROM ledger)
+      AND u.status='active' AND u.occurred_at<?3 AND (u.invoice_id IS NULL OR u.occurred_at>=?4)
+      AND NOT EXISTS(SELECT 1 FROM nc_usage_voids v WHERE v.event_id=u.event_id)
+      AND NOT EXISTS(SELECT 1 FROM nc_erased_records WHERE record_id IN (u.id,u.invoice_id))
+  ), bills AS (
+    -- A bill can exceed the credit. Check its metered lines after any
+    -- approved correction, without treating tax or a fixed fee as job cost.
+    SELECT i.id, (SELECT lines_json FROM nc_usage_replays WHERE invoice_id=i.id ORDER BY id DESC LIMIT 1) AS revised
+    FROM nc_invoices i WHERE i.status='issued' AND i.currency=?1
+      AND i.subscription_id IN (SELECT subscription_id FROM ledger)
+      AND i.id IN (
+        SELECT invoice_id FROM ledger WHERE kind='drawdown' AND service_date>=?5
+        UNION SELECT invoice_id FROM events WHERE invoice_id IS NOT NULL
+        UNION SELECT r.invoice_id FROM nc_usage_replays r JOIN nc_invoices original ON original.id=r.invoice_id
+          WHERE r.correction_id IN (SELECT invoice_id FROM events)
+            AND original.period_start<?2 AND original.period_end>?5
+      )
+  )
+  SELECT SUM(CASE WHEN service_date>=?5 AND kind='drawdown' THEN recognition_cents END) AS draws,
+    SUM(liability_cents) AS unused,
+    (SELECT COUNT(*) FROM events WHERE invoice_id IS NULL AND occurred_at>=?4) AS unissued,
+    (SELECT COUNT(*) FROM events WHERE invoice_id IS NULL AND occurred_at<?4) AS earlier,
+    EXISTS(SELECT 1 FROM bills WHERE CASE WHEN revised IS NULL THEN
+      (SELECT SUM(amount_cents) FROM nc_invoice_lines WHERE invoice_id=bills.id AND kind IN ${metered})
+      ELSE (SELECT SUM(json_extract(value,'$.amountCents')) FROM json_each(revised)
+        WHERE json_extract(value,'$.kind') IN ${metered}) END > 0) AS uncovered
+    FROM ledger`)
+    .bind(currency, to, zonedStart(to, timezone), zonedStart(from, timezone), from)
+    .first<Omit<PrepaidTotals, 'testPayments'>>()
   if (!totals || Object.values(totals).some(n => n !== null && !Number.isSafeInteger(n)) || (totals.unused ?? 0) < 0) {
     throw new ToolRefusal('book_read_unavailable', 'Cannot verify the prepaid ledger.')
   }
@@ -109,6 +142,9 @@ export const jobCost = (env: Bindings) => defineTool({
     externalMoneySource: { anyOf: [source, { type: 'null' }] }, externalMoneyCurrency: { enum: [...BILLING_CURRENCIES, null] },
     earningsBasis: { enum: ['nectar_prepaid', 'external'] },
     prepaidTestPayments: { enum: ['included', 'excluded', null] },
+    prepaidActivity: { anyOf: [closed({
+      recordedDraws: figure, unissuedUsageEvents: count, earlierUnissuedUsageEvents: count, unbilledJobs: missing,
+    }), { type: 'null' }] },
     earned: figure, refunds: figure, cardFees: figure, unusedCredit: figure, afterFees: figure, remainder: figure,
     cost: { anyOf: [{ ...closed({ ...reading, stale: flag }), required: [...costRequired, 'stale'] }, { type: 'null' }] },
     totalCost: figure, perJob: figure, paidCost: figure, freeCost: figure, paidPerJob: figure, freePerJob: figure,
@@ -121,7 +157,7 @@ export const jobCost = (env: Bindings) => defineTool({
     const basis = await evidence(env, ctx, args)
     await checkBillingTarget(env, ctx, basis.id)
     const { input, timezone, asOf } = basis
-    const prepaid = input.useNectarPrepaid ? await purchasedCredit(env, input) : undefined
+    const prepaid = input.useNectarPrepaid ? await purchasedCredit(env, input, timezone) : undefined
     const result = jobReport(input, timezone, asOf, prepaid)
     await confirmBillingRead(env, ctx, jobScope, basis)
     if (localDate(clockInstant(env), timezone) !== asOf) throw changed()

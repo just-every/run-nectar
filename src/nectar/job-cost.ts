@@ -22,7 +22,14 @@ export type JobRead = Window & {
   money?: Observation & { status: Status; earned?: string; refunds?: string; cardFees?: string; unusedCredit?: string }
   useNectarPrepaid?: boolean
 }
-export type PrepaidTotals = { earned: number | null; unused: number | null; testPayments: 'included' | 'excluded' }
+export type PrepaidTotals = {
+  draws: number | null
+  unused: number | null
+  unissued: number
+  earlier: number
+  uncovered: number
+  testPayments: 'included' | 'excluded'
+}
 
 type Figure = { value: bigint; status: Status } | { value: null; status: 'unknown'; reason: string }
 const unknown = (reason: string): Figure => ({ value: null, status: 'unknown', reason })
@@ -89,8 +96,13 @@ export function jobReport(input: JobRead, timezone: string, asOf: string, prepai
   }
   const cents = (amount: number | null, missing: string) => amount === null ? unknown(missing)
     : known(BigInt(amount) * (SCALE / 100n), 'actual')
-  const earned = prepaid ? cents(prepaid.earned, 'no_recorded_drawdown') : outside('earned')
-  const unusedCredit = prepaid ? cents(prepaid.unused, 'no_purchased_credit_ledger') : outside('unusedCredit')
+  const earned = !prepaid ? outside('earned')
+    : prepaid.unissued ? unknown('unissued_usage')
+    : prepaid.uncovered ? unknown('uncovered_usage')
+    : cents(prepaid.draws, 'no_recorded_drawdown')
+  const unusedCredit = !prepaid ? outside('unusedCredit')
+    : prepaid.unissued || prepaid.earlier ? unknown('unissued_usage')
+    : cents(prepaid.unused, 'no_purchased_credit_ledger')
   const refunds = outside('refunds'), cardFees = outside('cardFees')
   const net = subtract(subtract(earned, refunds), cardFees)
   const { total, perJob, paidCost, freeCost, paidPerJob, freePerJob } = costs(input)
@@ -101,6 +113,11 @@ export function jobReport(input: JobRead, timezone: string, asOf: string, prepai
     jobSource: jobs?.source ?? null, paidJobs: observed(jobs?.paid, 'missing_paid_jobs'), freeJobs: observed(jobs?.free, 'missing_free_jobs'),
     externalMoneySource: money?.source ?? null, externalMoneyCurrency: money?.currency ?? null,
     prepaidTestPayments: prepaid?.testPayments ?? null,
+    prepaidActivity: prepaid ? {
+      recordedDraws: show(cents(prepaid.unused === null ? null : prepaid.draws ?? 0, 'no_purchased_credit_ledger')),
+      unissuedUsageEvents: prepaid.unissued, earlierUnissuedUsageEvents: prepaid.earlier,
+      unbilledJobs: observed(undefined, 'usage_events_do_not_count_jobs'),
+    } : null,
     earningsBasis: prepaid ? 'nectar_prepaid' : 'external',
     earned: show(earned), refunds: show(refunds), cardFees: show(cardFees), unusedCredit: show(unusedCredit),
     afterFees: show(net), remainder: show(remainder),

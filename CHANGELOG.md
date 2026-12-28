@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.52 — 2026-12-28
+
+**What did paid and free jobs cost?** With the owner's explicit `read.job_cost` grant, a Business agent can ask `nectar.jobs.cost` for job counts, cost per job, earnings after refunds and card fees, and what remains after running all the jobs. Unused credit stays separate. No price changes. Existing grants gain no access.
+
+**Bring your own readings.** Even if you sell elsewhere, supply your product counts, income and costs for completed billing days in one currency. An average gives an estimate. A bill needs matching dates and counts. The answer shows cost coverage and when you last checked it, flags an old sample and identifies missing figures.
+
+**Check bills still to issue.** If all paid work uses purchased credit in Nectar, you can read recorded draws and pending usage events separately. One event can cover many jobs. Unissued usage in the period leaves earnings and remainder unknown. Any still pending before the end also leaves unused credit unknown. A visible metered charge beyond credit prevents an earnings total even after issue. For mixed payments or chargebacks, supply a reconciled outside reading. After corrections, check the original service days with fresh counts and costs.
+
+**Upgrade and undo.** From 0.1.51 there is no migration or new setting. Resolve waiting requests, pause agents and billing, drain calls and back up privately. Switch the whole Worker on the current stores and list tools again. To go back, resolve holds, withdraw the grant, pause and drain again, then run signed 0.1.51 with its own lock on the same stores. Keep work paused while reconciling. Never rewind data or replay work. This switch was rehearsed locally with fictional records only.
+
+See [examples and limits](https://run-nectar.com/docs/agents-and-access#check-job-costs-and-earnings) and [upgrade and rollback steps](https://github.com/just-every/run-nectar/blob/v0.1.52/UPGRADING.md#moving-from-0151-to-0152).
+
 ## 0.1.51 — 2026-12-25
 
 **Nectar says when a mail or a charge may already have gone.** When the mail service or Stripe took a request but Nectar could not save the result, it could answer "internal error", "refused" or "declined". An agent or a person who then tried again could mail a customer twice. Now the answer says that it may have gone and what to check. This was found in tests with invented data and no live case is known. No card was charged twice in those tests.

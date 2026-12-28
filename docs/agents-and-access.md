@@ -171,6 +171,10 @@ under separate grants. The summary also requires invoice and payment access. Use
 Verify the requester's association with the account independently before
 disclosing customer information.
 
+To [compare paid and free job costs](#check-job-costs-and-earnings),
+use `nectar.jobs.cost` with `read.job_cost`. It also works when you sell
+outside Nectar.
+
 | Tool | Grant | Native read families | Arguments | What to check |
 | --- | --- | --- | --- | --- |
 | [`nectar.setup.status`](#from-a-new-installation-to-the-first-paying-customer) | `setup:read` | Owner only | None | Call it first. `next` names each remaining step to a first paid invoice, who takes it, where and how. `billSignedOffer` says how to bill what a customer already signed. `billsSayHowToPay` is false while the company has saved no payment details to print on its bills. `billEmail` says whether an issued bill goes out by email, by itself or when you ask, and who changes that. `subscriptionBills` says whether a customer who joined through a link is billed by itself or waits for a person. Its `notIssued` counts the subscriptions with a bill due by `dueThrough` that nobody issued or drafted and names the months to prepare; `inDraft` counts those already in a draft. Home says the same to the owner and finance. |
@@ -224,8 +228,12 @@ on the agent's behalf. An unavailable result cannot establish a zero.
 
 ### Check job costs and earnings
 
-With current Business consent and `read.job_cost`, find `nectar.jobs.cost` in
-`tools/list`. Each read counts as one sensitive measure. Call it for completed
+Have the owner grant `read.job_cost` explicitly with current Business consent.
+An existing reports grant alone cannot open `nectar.jobs.cost`. List the tools
+again with `tools/list`. Each read counts as one sensitive measure. Nectar
+leaves prices unchanged. Take any proposed change of terms to the owner.
+
+Call the tool for completed
 days in the billing timezone, starting at local midnight on `from` and
 ending just before local midnight on `to`. Use a single supported currency
 (USD, CAD, EUR, GBP, AUD or NZD). Enter money as nonnegative decimal strings
@@ -250,7 +258,8 @@ the paired MCP client, with its usual protocol metadata.
       },
       "money": {
         "source": "outside-seller.v1", "currency": "USD", "status": "actual",
-        "earned": "10", "refunds": "1.25", "cardFees": "0.30", "unusedCredit": "80"
+        "earned": "10", "refunds": "1.25",
+        "cardFees": "0.30", "unusedCredit": "80"
       }
     }
   }
@@ -267,6 +276,8 @@ This measures the work alone, before any other expenses.
   and revision. The person reviewing a hold can see the arguments. Keep
   names, credentials and customer references out. Product counts cover
   completed jobs. A sale, receipt, invoice or credit draw cannot supply them.
+  Use the same period for the job counts and the money. Their dates come
+  from your request. Only the cost has its own coverage and check time.
 - For `money`, give gross earnings from paid work before refunds and fees,
   excluding tax and credit sold for future work. Include only refunds against
   earnings that have not already been reversed and card fees attributable
@@ -287,7 +298,8 @@ This measures the work alone, before any other expenses.
 ```json
 {
   "source": "compute.v2", "currency": "USD", "basis": "bill",
-  "from": "2026-02-01", "to": "2026-03-01", "checkedAt": "2026-03-01T08:00:00Z",
+  "from": "2026-02-01", "to": "2026-03-01",
+  "checkedAt": "2026-03-01T08:00:00Z",
   "paid": "2", "paidJobs": 4, "free": "0.01", "freeJobs": 2
 }
 ```
@@ -298,43 +310,83 @@ the paid cost is known. The pooled cost, average and remainder have
 `value: null` with a reason. Omit any unknown reading and state known zeros
 explicitly. A zero job count gives no average for that group.
 
-**When all paid work is in Nectar's purchased credit ledger**, use these
-arguments instead. This fictional service received a bank transfer with
-no card fee and checked that there were no work refunds.
+#### When customers buy credit in Nectar
+
+Choose `useNectarPrepaid` only if purchased credit covers all paid work
+for this reading. Supply job counts, costs, work refunds and allocated
+card fees. Omit external `earned` and `unusedCredit`. Here two customers
+each bought 20 USD by bank transfer and used 4 USD apiece in March.
+With no refunds or card fees, 8 USD was earned, 32 USD remains in credit
+and the estimated remainder is 7.985 USD. On April 1 the February rate
+is already flagged as stale. Check a newer cost before proposing terms.
+A purchase by itself establishes neither earnings nor a job count.
 
 ```json
 {
   "from": "2026-03-01", "to": "2026-04-01", "currency": "USD",
   "useNectarPrepaid": true,
-  "jobs": {"source": "render-log.v2", "paid": 2, "free": 2},
-  "money": {"source": "bank-and-returns", "currency": "USD", "status": "actual", "refunds": "0", "cardFees": "0"},
-  "cost": {"source": "compute.v1", "currency": "USD", "basis": "average", "from": "2026-02-01", "to": "2026-03-01", "checkedAt": "2026-03-01T08:00:00Z", "all": "0.0025"}
+  "jobs": {"source": "render-log.v2", "paid": 4, "free": 2},
+  "money": {
+    "source": "bank-and-returns", "currency": "USD",
+    "status": "actual", "refunds": "0", "cardFees": "0"
+  },
+  "cost": {
+    "source": "compute.v1", "currency": "USD", "basis": "average",
+    "from": "2026-02-01", "to": "2026-03-01",
+    "checkedAt": "2026-03-01T08:00:00Z", "all": "0.0025"
+  }
 }
 ```
 
-Nectar reads recorded drawdowns and their signed corrections on service
-dates for live subscriptions in that currency across the installation.
-A 20 USD purchase alone establishes no earnings or job count. After 4 of
-recorded draws in March, 16 remains unused and the example estimates 3.99
-after running all four jobs. Check `prepaidTestPayments` during rehearsals.
-Promotions, expiry and rollover contribute no job earnings. Closing
-liability includes earlier grants and reflects posted expiry, rollover and
-unused-credit refunds. Holds can limit what is spendable. Unissued usage
-and erased accounts are outside this projection. Never mix external
-`earned` or `unusedCredit` with this selection. For mixed sellers or
-unrelated meters, supply one reconciled external report for the work.
+**While bills are open**, read `prepaidActivity`. Nectar posts a draw
+when it issues the bill. The report counts active, unvoided usage events
+awaiting issue for customers with purchased credit in this currency.
 
-**Correct or undo.** Send the full corrected readings on a fresh call
-without `requestState`. The read saves no measurements or financial entries.
-Approval and audit records follow the usual rules. Withdraw the grant to
-end access. To roll back the feature, restore the previous build after
-withdrawing the grant and resolving outstanding holds. No migration is needed.
+- `recordedDraws` shows the amount posted so far for service in the period.
+  Never subtract the cost of all jobs from a partial amount.
+- If `unissuedUsageEvents` is positive, `earned`, `afterFees` and
+  `remainder` are unknown with reason `unissued_usage`. The same reason
+  applies to `unusedCredit` if any event is pending before the exclusive
+  end. `earlierUnissuedUsageEvents` counts those before the start. On their
+  own they leave this period's earnings available.
+- A meter can combine many jobs in one event or measure time or data.
+  `unbilledJobs` stays unknown. Get the job count from the product.
+  An event without a matching price can keep the reading incomplete.
+
+For example, on March 16 two events might cover 13 paid jobs so far.
+With two free jobs and the rate above, the estimated cost through March 15
+is 0.0375 USD. Before issue, the recorded draws are 0.00 USD and there is
+no earnings total. With only one bill issued, even a known draw of 4 USD
+still leaves the remainder unknown.
+
+**Check coverage after issue.** A customer might use 24 USD of service
+against 20 USD of credit. If a service bill still has a metered charge
+after credit, Nectar returns `uncovered_usage` for earnings, after fees
+and remainder. The check covers the bill as a whole, so a shorter window
+touching it can also be uncertain. It cannot detect every sale elsewhere,
+unrelated meter, adjustment or chargeback. For mixed payments use one
+reconciled outside reading covering all work. Include a reversed payment
+against earnings only once. A chargeback does not update the prepaid
+ledger automatically.
+
+Nectar uses live subscriptions across the installation and excludes erased
+accounts. Check `prepaidTestPayments` during rehearsals. Promotions, expiry
+and rollover contribute no earnings. Posted expiry, rollover and refunds
+of unused credit affect the closing balance. A hold can limit spending.
+
+**After a correction**, check the same service days again. Approved changes
+to draws count on the original days. Pending decisions and later card
+adjustments can still change the answer. Supply corrected counts and costs
+yourself and check any outside money again. Use a fresh call with all
+readings and no `requestState`. The read saves no measurements or financial
+entries. The usual approval and audit records remain.
 
 **Reproduce locally.** Agent door conformance checks the example with four
 paid jobs and two free jobs as one sensitive read. On push, Verify runs
 `jobCostFlow` after `delegatedReadsFlow` in the same journey. Each uses a
-separate disposable Worker. The report checks cover missing costs for free
-jobs, a corrected bill and refusal to reuse approval with changed inputs.
+separate disposable Worker. The report checks cover missing costs, an open
+cycle, a second bill awaiting issue, mixed payment, an approved correction
+and refusal to reuse approval with changed inputs.
 
 From the seed root with Node 22.20.0, run the checks individually.
 

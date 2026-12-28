@@ -41,6 +41,7 @@ export async function jobCostFlow(h, owner) {
   const report = await read(outside)
   assert.deepEqual([report.jobSource, report.externalMoneySource, report.earningsBasis], [jobs.source, money.source, 'external'])
   assert.deepEqual([report.paidJobs.value, report.freeJobs.value, report.unusedCredit.value], [4, 2, '80.00'])
+  assert.equal(report.prepaidActivity, null)
   assert.deepEqual(report.afterFees, { status: 'actual', value: '8.45' })
   assert.deepEqual(report.cost, { ...cost, stale: false })
   assert.deepEqual([report.perJob.value, report.totalCost.value], ['0.0025', '0.015'])
@@ -119,41 +120,87 @@ async function nativeExample(h, api, read) {
   const email = 'finance@example.test'
   await api('access.give', { email, name: 'Fictional finance', role: 'finance' })
   const finance = await h.signIn(email, { requested: true })
-  const { id: customer } = await api('customer.create', { external_id: 'paper', name: 'Paper', billing_email: 'paper@example.test' })
   const { id: meter } = await api('meter.create', { code: 'render', name: 'Render', unit_label: 'jobs' })
   const { id: product } = await api('product.create', { code: 'studio', name: 'Studio' })
   const { id: price } = await api('price.create', { product, kind: 'unit', meter, unit_amount: '2', taxable: false })
   const day = '2026-03-01'
-  const { id: subscription } = await api('subscription.create', { customer, start_date: day, price: [price] })
-  const { request } = await api('prepaid.prepare', { subscription, mode: 'grant', kind: 'money', source: 'purchase',
-    amount: '20', effective_date: day, expires_date: '2027-01-01', priority: 10, expiry_consent: true })
-  const { fundingIntent: intent } = await h.api('prepaid.decide', finance, { request, decision: 'approved' })
   const issue = async (invoice, issue_date) => {
     await api('invoice.approve', { invoice, acknowledge: true })
     await api('invoice.finalise', { invoice, issue_date })
   }
-  const { invoice } = await api('prepaid.purchase.prepare', { intent, issue_date: day })
-  await issue(invoice, day)
-  const { payment } = await api('payment.record', { customer, amount: '20', received_on: day, method: 'bank_transfer', reference: 'paper-1' })
-  await api('payment.allocate', { payment, invoice, amount: '20' })
-  await api('prepaid.funding.confirm', { intent, confirm: true })
-  await h.advanceClock('2026-04-01T18:00:00Z')
+  async function fund(code) {
+    const { id: customer } = await api('customer.create', { external_id: code, name: code, billing_email: code + '@example.test' })
+    const { id: subscription } = await api('subscription.create', { customer, start_date: day, price: [price] })
+    const { request } = await api('prepaid.prepare', { subscription, mode: 'grant', kind: 'money', source: 'purchase',
+      amount: '20', effective_date: day, expires_date: '2027-01-01', priority: 10, expiry_consent: true })
+    const { fundingIntent: intent } = await h.api('prepaid.decide', finance, { request, decision: 'approved' })
+    const { invoice } = await api('prepaid.purchase.prepare', { intent, issue_date: day })
+    await issue(invoice, day)
+    const { payment } = await api('payment.record', { customer, amount: '20', received_on: day, method: 'bank_transfer', reference: code })
+    await api('payment.allocate', { payment, invoice, amount: '20' })
+    await api('prepaid.funding.confirm', { intent, confirm: true })
+    return { customer, subscription }
+  }
+  const paper = await fund('paper'), cedar = await fund('cedar')
   const native = { from: day, to: '2026-04-01', currency: 'USD', useNectarPrepaid: true }
-  const funded = await read(native)
-  assert.deepEqual([funded.unusedCredit.value, funded.earned.value, funded.paidJobs.value], ['20.00', null, null])
-  await api('usage.submit', { events: ['2026-03-01T08:00:00Z', '2026-04-01T06:59:59Z'].map((occurred_at, i) =>
-    ({ event_id: 'job-' + i, customer: 'paper', meter: 'render', quantity: '1', occurred_at })) })
+  const reading = { ...native, jobs: { ...jobs, paid: 14 }, cost,
+    money: { source: 'bank-and-returns', currency: 'USD', status: 'actual', refunds: '0', cardFees: '0' } }
+  const event = (event_id, customer, quantity, occurred_at) => ({ event_id, customer, meter: 'render', quantity, occurred_at })
+  const pending = (report, draws, events) => {
+    for (const key of ['earned', 'afterFees', 'remainder', 'unusedCredit']) {
+      assert.deepEqual(report[key], { value: null, status: 'unknown', reason: 'unissued_usage' }, key)
+    }
+    assert.equal(report.prepaidActivity.recordedDraws.value, draws)
+    assert.equal(report.prepaidActivity.unissuedUsageEvents, events)
+    assert.equal(report.prepaidActivity.unbilledJobs.value, null)
+  }
+  await h.advanceClock('2026-03-16T18:00:00Z')
+  const open = { ...reading, to: '2026-03-16', jobs: { ...jobs, paid: 13 } }
+  const funded = await read({ ...native, to: open.to })
+  assert.deepEqual([funded.unusedCredit.value, funded.earned.reason, funded.paidJobs.value], ['40.00', 'no_recorded_drawdown', null])
+  const middle = '2026-03-15T07:00:00Z'
+  await api('usage.submit', { events: [event('first', 'paper', '1', '2026-03-01T08:00:00Z'), event('batch', 'cedar', '12', middle)] })
+  const running = await read(open)
+  pending(running, '0.00', 2)
+  assert.deepEqual([running.paidJobs.value, running.totalCost.value, running.cost.checkedAt], [13, '0.0375', cost.checkedAt])
+
+  await h.advanceClock('2026-04-01T18:00:00Z')
+  await api('usage.submit', { events: [event('last', 'paper', '1', '2026-04-01T06:59:59Z')] })
   const run = await api('billrun.prepare', { period: '2026-03' })
-  await issue((await api('runs/' + run.id)).invoices[0].id, native.to)
-  const state = await api('prepaid/' + subscription)
-  const earlier = await read({ ...native, to: '2026-03-31' })
-  assert.deepEqual([earlier.earned.value, earlier.unusedCredit.value, earlier.afterFees.value], ['2.00', '18.00', null])
-  const result = await read({ ...native, jobs: { ...jobs, paid: 2 }, cost,
-    money: { source: 'bank-and-returns', currency: 'USD', status: 'actual', refunds: '0', cardFees: '0' } })
-  assert.deepEqual([result.earningsBasis, result.earned.value, result.unusedCredit.value, result.remainder.value],
-    ['nectar_prepaid', '4.00', '16.00', '3.99'])
+  const { invoices } = await api('runs/' + run.id)
+  const bill = account => invoices.find(row => row.customer_id === account.customer).id
+  await issue(bill(paper), native.to)
+  const state = await api('prepaid/' + paper.subscription)
+  const prices = (await api('catalog')).prices
+  const partial = await read(reading)
+  pending(partial, '4.00', 1)
+  assert.deepEqual([partial.totalCost.value, partial.freeCost.value, partial.paidJobs.value], ['0.04', '0.005', 14])
+  const before = await read({ ...native, to: '2026-03-15' })
+  assert.deepEqual([before.earned.value, before.unusedCredit.value, before.afterFees.value], ['2.00', '38.00', null])
+  const later = await read({ ...reading, from: '2026-03-16', jobs: { ...jobs, paid: 1, free: 0 } })
+  assert.deepEqual([later.earned.value, later.remainder.value, later.unusedCredit.reason], ['2.00', '1.9975', 'unissued_usage'])
+  assert.deepEqual([later.prepaidActivity.unissuedUsageEvents, later.prepaidActivity.earlierUnissuedUsageEvents], [0, 1])
   const separate = await read({ ...outside, from: day, to: native.to })
   assert.deepEqual([separate.afterFees.value, separate.unusedCredit.value], ['8.45', '80.00'])
-  assert.equal((await read({ ...native, currency: 'EUR' })).unusedCredit.value, null)
-  assert.deepEqual(await api('prepaid/' + subscription), state)
+  assert.equal((await read({ ...native, currency: 'EUR' })).unusedCredit.reason, 'no_purchased_credit_ledger')
+  assert.deepEqual(await api('prepaid/' + paper.subscription), state)
+  assert.deepEqual((await api('catalog')).prices, prices)
+
+  // Twelve units at two dollars exceed the second customer's twenty dollars of credit.
+  await issue(bill(cedar), native.to)
+  const mixed = await read(reading)
+  assert.deepEqual([mixed.prepaidActivity.recordedDraws.value, mixed.unusedCredit.value], ['24.00', '16.00'])
+  for (const key of ['earned', 'afterFees', 'remainder']) assert.equal(mixed[key].reason, 'uncovered_usage')
+
+  // The approved replacement removes that excess and restores credit on the original service day.
+  await api('usage.submit', { events: [event('corrected', 'cedar', '2', middle)] })
+  const correction = await api('usage.correction.prepare', { subscription: cedar.subscription, from_period: '2026-03',
+    through_period: '2026-03', void_event_ids: ['batch'], add_event_ids: ['corrected'],
+    reason: 'Duplicate work', explanation: 'The product log confirms two jobs in this batch.' })
+  pending(await read(reading), '24.00', 1)
+  await h.api('usage.correction.decide', finance, { correction: correction.id, decision: 'approved' })
+  const revised = await read({ ...reading, jobs: { ...jobs, source: 'render-log.v2' } })
+  assert.deepEqual([revised.earningsBasis, revised.earned.value, revised.unusedCredit.value, revised.remainder.value],
+    ['nectar_prepaid', '8.00', '32.00', '7.985'])
+  assert.equal(revised.prepaidActivity.unissuedUsageEvents, 0)
 }

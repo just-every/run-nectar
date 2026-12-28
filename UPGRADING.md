@@ -65,12 +65,13 @@ The agent does the steps below. These are for the owner, and most can be answere
 | [0.1.49](#moving-from-0148-to-0149) | Stop jobs and writes. Save both journals. Check receipts, settings, approvals and next numbers | Apply 0200, 0201, 0202 before starting the Worker. Review removals, reports, credits and moves before resuming | After Finish or any new writes, keep the latest stores and repair forward |
 | [0.1.50](#moving-from-0149-to-0150) | Pause both billers. Note every automatic charge and retry still to come | Apply 0203. **Before jobs run,** send Stripe's events for moved plans again and decide about money held. New: `read.money_received` | Read only, with jobs and writes off. 0.1.49 charges bills that wait for the owner here |
 | [0.1.51](#moving-from-0150-to-0151) | Answer waiting requests and let running charges settle | Compare bills whose card retry was refused or declined without a clear reason with Stripe | Read an error or a refusal after a send or a charge as possibly done |
+| [0.1.52](#moving-from-0151-to-0152) | Resolve holds, pause agents and billing, drain calls | List tools again. Only the owner grants `read.job_cost` | Resolve holds, withdraw the grant, pause and drain. Keep current stores |
 
 **New** names permissions that an agent gets only when the owner gives them.
 
 ### Go back over several versions
 
-For updates through 0.1.48, go straight back to the version you came from. For an update that includes 0200, 0201 or 0202, **stop here** and follow [Recovery after the switch](#recovery-after-the-switch). 0.1.51 brings no migration. From 0.1.49 to 0.1.50 only 0203 is new: see [Go back to 0.1.49](#go-back-to-0149). The steps below apply only through 0.1.48. "Restore only signed v0.1.N" in a section below is for an update from that one version. This was tried from 0.1.43 to 0.1.30 and to 0.1.36 on the same local stores, after a few days of new bills, a moved payment, a credit, a write-off and a new key. Two months of billing followed with nothing billed or mailed twice. Only the three planned bills were missing.
+For updates through 0.1.48, go straight back to the version you came from. For an update that includes 0200, 0201 or 0202, **stop here** and follow [Recovery after the switch](#recovery-after-the-switch). 0.1.51 and 0.1.52 bring no migration. From 0.1.49 to 0.1.50 only 0203 is new: see [Go back to 0.1.49](#go-back-to-0149). The steps below apply only through 0.1.48. "Restore only signed v0.1.N" in a section below is for an update from that one version. This was tried from 0.1.43 to 0.1.30 and to 0.1.36 on the same local stores, after a few days of new bills, a moved payment, a credit, a write-off and a new key. Two months of billing followed with nothing billed or mailed twice. Only the three planned bills were missing.
 
 1. Do the last column of the table, from the newest row to the first one above your old version. Tell the owner which planned bills stop.
 2. Stop the app and back up again. Do not put the older backup back: it lacks everything that happened since.
@@ -88,6 +89,35 @@ For updates through 0.1.48, go straight back to the version you came from. For a
 Steps 3 and 4 also hold for going back one version when that update brought a migration.
 
 The hosted commands were checked against rer's own rules, without a real Cloudflare account. The limits that each section names still hold.
+
+## Moving from 0.1.51 to 0.1.52
+
+There is no migration, new binding, schedule or price change. For an earlier
+starting point, read [Several versions at once](#several-versions-at-once)
+and all intervening steps, including the checks for moved plans in 0.1.50
+and uncertain replies in 0.1.51.
+
+1. Have the owner resolve waiting approvals. Pause agents, writes and billing
+   jobs. Drain in-flight requests and reconcile uncertain actions at their source.
+   [Back up privately](docs/backup-and-restore.md#save-a-deployed-copy-before-an-update),
+   including the database, objects and both journals.
+2. Switch the complete Worker on the current stores with the new edition lock.
+   List the tools again. The owner decides which Business agents may have
+   `read.job_cost`. The sponsor needs read access to customers, subscriptions,
+   invoices, payments and reports. Existing grants gain nothing.
+3. [Check a completed day](docs/agents-and-access.md#check-job-costs-and-earnings).
+   Compare job counts, cost dates, refunds, fees and unused credit with their
+   sources. Keep missing figures unknown. For `unissued_usage`, check bills
+   awaiting issue. For `uncovered_usage`, reconcile the part beyond credit.
+   Never issue a bill or change a price just to complete the report.
+
+**Return to 0.1.51.** Resolve holds, withdraw `read.job_cost`, pause agents,
+writes and billing jobs, and drain requests. Run the complete signed v0.1.51
+Worker with its own lock on the same current stores. It has no job cost tool.
+Keep work paused while you reconcile bills, payments, outstanding actions
+and credit balances. Preserve the audit trail, erasures and both journals.
+Never rewind data or replay calls, approvals, billing or messages. The
+local rehearsal switched both ways with fictional records and pending usage.
 
 ## Moving from 0.1.50 to 0.1.51
 
