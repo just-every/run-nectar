@@ -21,6 +21,7 @@ const summary = 'nectar.billing.summary', detail = 'nectar.collections.detail', 
 const preview = 'nectar.invoice.preview', revenue = 'nectar.revenue.month'
 const delivery = 'nectar.reminder.delivery', due = 'nectar.reminder.due'
 const recovery = 'nectar.reminder.recovery', retention = 'nectar.retention.month'
+const jobs = 'nectar.jobs.cost'
 const trials = 'nectar.trials.outcomes', switched = 'nectar.switch.preview'
 const plan = 'nectar.reminder.plan', refunds = 'nectar.refund.status'
 const emailed = 'nectar.invoice.delivery', card = 'nectar.customer.card', planned = 'nectar.bills.planned', cards = 'nectar.cards.attention', back = 'nectar.money.taken_back'
@@ -42,7 +43,7 @@ export async function delegatedReadsFlow(h, owner) {
   const { id: trial } = await api('subscription.create', { customer, start_date: '2026-10-01', price: [price],
     trial_payment: 'none', trial_end: '2026-11-01' })
   await api('trial.resolve', { subscription: trial })
-  const args = { [trials]: { from: '2026-11-01', to: '2026-11-02' }, [switched]: {}, [summary]: { ...window, metric: 'confirmed_collections' }, [detail]: window, [received]: { from: '2026-11-01', to: '2026-11-20' }, [recovery]: window,
+  const args = { [jobs]: { from: '2026-09-01', to: '2026-10-01', currency: 'USD', useNectarPrepaid: true }, [trials]: { from: '2026-11-01', to: '2026-11-02' }, [switched]: {}, [summary]: { ...window, metric: 'confirmed_collections' }, [detail]: window, [received]: { from: '2026-11-01', to: '2026-11-20' }, [recovery]: window,
     [preview]: { subscription, period }, [revenue]: { period }, [retention]: { period }, [due]: { limit: 1 }, [plan]: { customer }, [card]: { customer }, [cards]: {}, [back]: {}, [delivery]: { invoice, stage: 1 }, [refunds]: { invoice }, [emailed]: { invoice }, [planned]: { customer } }
   const tools = Object.keys(args).sort()
   const custom = await api('role.define', { name: 'Ledger', capabilities: ['read.invoices', 'read.payments', 'read.reports'] })
@@ -102,7 +103,8 @@ export async function delegatedReadsFlow(h, owner) {
   const ownerRead = async tool => {
     const answer = await agent.tool(tool, args[tool])
     assert.equal(errorCode(answer), null)
-    if (tool === recovery) {
+    if (tool === jobs) assert.equal(answer.result.structuredContent.earned.reason, 'no_recorded_drawdown')
+    else if (tool === recovery) {
       const { available, coverage, totals } = answer.result.structuredContent
       assert.deepEqual([available, coverage, totals], [false, 'no_source', null])
     } else if (tool === switched) assert.match(answer.result.structuredContent.headline, /no Stripe records have been brought into Nectar/)
@@ -400,6 +402,8 @@ export async function delegatedReadsFlow(h, owner) {
   assert.equal((await call(finance, due)).status, 401)
   assert.equal((await agent.tool(retention, args[retention])).status, 401)
   assert.equal((await call(finance, retention)).status, 401)
+  assert.equal((await agent.tool(jobs, args[jobs])).status, 401)
+  assert.equal((await call(finance, jobs)).status, 401)
   assert.equal((await agent.tool(trials, args[trials])).status, 401)
   assert.equal((await call(finance, trials)).status, 401)
   assert.equal((await call(finance, delivery)).status, 401)

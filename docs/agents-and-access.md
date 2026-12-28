@@ -193,6 +193,7 @@ disclosing customer information.
 | `nectar.money.received` | `read.money_received` | Payments | Local days `from` and `to`, both included | What came in between two days and how much it is together: payments by the day they arrived, each currency by itself, with money given back beside them. |
 | `nectar.collections.detail` | `read.collection_detail` | Reports, payments, invoices | UTC `from`, `to`, `asOf` | First payment applications and verified refund evidence by currency. |
 | `nectar.revenue.month` | `read.revenue_month` | Reports | `period` YYYY-MM | Business-local pretax opening position, in the company's one `currency`, plus net billings less recognized revenue equals closing position. Negative is accrued and positive is deferred. When `refundsNotCreditedCents` is present, that much cash was refunded and no credit has taken it out of this revenue yet, so the month is not final. |
+| [`nectar.jobs.cost`](#check-job-costs-and-earnings) | `read.job_cost` | Customers, subscriptions, invoices, payments, reports | Local dates `from` and exclusive `to`, currency and readings | Check paid and free jobs, cost per job, earnings after refunds and fees, unused credit and remainder. |
 | [`nectar.retention.month`](/docs/saas-metrics#read-monthly-retention-through-business) | `read.retention_month` | Reports | `period` YYYY-MM | Check normalized MRR movements, paying customers, churn, retention and ARPA for one elapsed business-local month. |
 | [`nectar.switch.preview`](/docs/move-in#last-month-as-if-you-had-already-switched) | `read.switch_preview` | Full `read` | Optional local dates `from` and exclusive `to` | What would have happened in a past month had the company already left Stripe Billing. Say which period it covers, where `better` is `old`, and everything in `not_compared`. |
 | [`nectar.trials.outcomes`](/docs/saas-metrics#compare-trial-outcomes-with-payments) | `read.trial_outcomes` | Customers, subscriptions, invoices, payments, reports | Local dates `from` and exclusive `to` | Compare recorded outcomes with applied payments, retries, refunds and reversals for trials due in the window. |
@@ -220,6 +221,128 @@ approval, resume with the same arguments and `requestState`. Nectar reads
 current records again. Stop on restriction,
 withdrawn consent, Pause or Stop. Never grant a scope or approve a request
 on the agent's behalf. An unavailable result cannot establish a zero.
+
+### Check job costs and earnings
+
+With current Business consent and `read.job_cost`, find `nectar.jobs.cost` in
+`tools/list`. Each read counts as one sensitive measure. Call it for completed
+days in the billing timezone, starting at local midnight on `from` and
+ending just before local midnight on `to`. Use a single supported currency
+(USD, CAD, EUR, GBP, AUD or NZD). Enter money as nonnegative decimal strings
+in major units with up to six fractional places. In USD, `"0.0025"` is a
+quarter of a cent. Nectar does no exchange conversion.
+
+For example, a rendering service sells outside Nectar. Send this through
+the paired MCP client, with its usual protocol metadata.
+
+```json
+{
+  "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+  "params": {
+    "name": "nectar.jobs.cost",
+    "arguments": {
+      "from": "2026-02-01", "to": "2026-03-01", "currency": "USD",
+      "jobs": {"source": "render-log.v1", "paid": 4, "free": 2},
+      "cost": {
+        "source": "compute.v1", "currency": "USD", "basis": "average",
+        "from": "2026-02-01", "to": "2026-03-01",
+        "checkedAt": "2026-03-01T08:00:00Z", "all": "0.0025"
+      },
+      "money": {
+        "source": "outside-seller.v1", "currency": "USD", "status": "actual",
+        "earned": "10", "refunds": "1.25", "cardFees": "0.30", "unusedCredit": "80"
+      }
+    }
+  }
+}
+```
+
+Read `result.structuredContent`. Four paid jobs and two free jobs cost an
+estimated 0.015 USD together. Subtract 1.25 of refunds and 0.30 of card
+fees from 10 earned to get `afterFees` of 8.45. Subtract `totalCost` to
+get an estimated `remainder` of 8.435. The unused 80 stays in credit.
+This measures the work alone, before any other expenses.
+
+- Give each reading a nonpersonal source label that identifies the report
+  and revision. The person reviewing a hold can see the arguments. Keep
+  names, credentials and customer references out. Product counts cover
+  completed jobs. A sale, receipt, invoice or credit draw cannot supply them.
+- For `money`, give gross earnings from paid work before refunds and fees,
+  excluding tax and credit sold for future work. Include only refunds against
+  earnings that have not already been reversed and card fees attributable
+  to that work. Use the unused paid balance at the end of the period.
+  Mark the reading `estimate` if any part is estimated. Nectar takes these
+  figures as supplied. It never calls a seller or assigns a purchase fee
+  to a particular job.
+- For `average`, give one rate for `all` jobs or individual `paid` and `free`
+  rates. Nectar applies them to this period's counts as estimates. Check
+  the observation's own dates and `checkedAt` (an instant with an offset,
+  after coverage). `cost.stale` flags coverage ending more than 30 local
+  days before `asOf`, even after a recent check. Quote old rates with their dates.
+- For an actual bill, replace `cost` with the following object. The period
+  and covered counts must match. A single `all` bill with both counts also
+  works but gives no cost split. Nectar rounds displayed averages to six
+  decimals, half away from zero, and calculates the remainder from totals.
+
+```json
+{
+  "source": "compute.v2", "currency": "USD", "basis": "bill",
+  "from": "2026-02-01", "to": "2026-03-01", "checkedAt": "2026-03-01T08:00:00Z",
+  "paid": "2", "paidJobs": 4, "free": "0.01", "freeJobs": 2
+}
+```
+
+Now `perJob` is 0.335 USD, `paidPerJob` is 0.50, `freePerJob` is 0.005
+and 6.44 remains. Omit `free` and `freeJobs` from that bill and only
+the paid cost is known. The pooled cost, average and remainder have
+`value: null` with a reason. Omit any unknown reading and state known zeros
+explicitly. A zero job count gives no average for that group.
+
+**When all paid work is in Nectar's purchased credit ledger**, use these
+arguments instead. This fictional service received a bank transfer with
+no card fee and checked that there were no work refunds.
+
+```json
+{
+  "from": "2026-03-01", "to": "2026-04-01", "currency": "USD",
+  "useNectarPrepaid": true,
+  "jobs": {"source": "render-log.v2", "paid": 2, "free": 2},
+  "money": {"source": "bank-and-returns", "currency": "USD", "status": "actual", "refunds": "0", "cardFees": "0"},
+  "cost": {"source": "compute.v1", "currency": "USD", "basis": "average", "from": "2026-02-01", "to": "2026-03-01", "checkedAt": "2026-03-01T08:00:00Z", "all": "0.0025"}
+}
+```
+
+Nectar reads recorded drawdowns and their signed corrections on service
+dates for live subscriptions in that currency across the installation.
+A 20 USD purchase alone establishes no earnings or job count. After 4 of
+recorded draws in March, 16 remains unused and the example estimates 3.99
+after running all four jobs. Check `prepaidTestPayments` during rehearsals.
+Promotions, expiry and rollover contribute no job earnings. Closing
+liability includes earlier grants and reflects posted expiry, rollover and
+unused-credit refunds. Holds can limit what is spendable. Unissued usage
+and erased accounts are outside this projection. Never mix external
+`earned` or `unusedCredit` with this selection. For mixed sellers or
+unrelated meters, supply one reconciled external report for the work.
+
+**Correct or undo.** Send the full corrected readings on a fresh call
+without `requestState`. The read saves no measurements or financial entries.
+Approval and audit records follow the usual rules. Withdraw the grant to
+end access. To roll back the feature, restore the previous build after
+withdrawing the grant and resolving outstanding holds. No migration is needed.
+
+**Reproduce locally.** From the seed root with Node 22.20.0, run the two
+focused journeys below. They create fictional records on disposable built
+Workers, exercise signed discovery and calls, and close their installations.
+
+```sh
+npm_config_ignore_scripts=false corepack pnpm@10.12.4 install --frozen-lockfile
+corepack pnpm@10.12.4 run typecheck
+corepack pnpm@10.12.4 run build:app
+node tests/nectar/clause-runner.mjs job-cost jobCostFlow
+node tests/nectar/clause-runner.mjs delegated-reads delegatedReadsFlow
+node scripts/contract-docs.mjs check
+node node_modules/@runeditrun/rer/edition-authoring/cli.mjs check
+```
 
 ### Bill a signed offer
 

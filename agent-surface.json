@@ -353,6 +353,18 @@
       ]
     },
     {
+      "name": "nectar.jobs.cost",
+      "scope": "read.job_cost",
+      "readOnly": true,
+      "classes": [
+        "sensitive"
+      ],
+      "clauses": [
+        "CAT-004",
+        "RPT-002"
+      ]
+    },
+    {
       "name": "nectar.trials.outcomes",
       "scope": "read.trial_outcomes",
       "readOnly": true,
