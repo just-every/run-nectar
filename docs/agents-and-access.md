@@ -344,13 +344,10 @@ awaiting issue for customers with purchased credit in this currency.
 
 - `recordedDraws` shows the amount posted so far for service in the period.
   Never subtract the cost of all jobs from a partial amount.
-- Check `unissuedUsageEvents` and `unissuedTimeWeightedUsage` together.
-  A positive count or a true flag leaves `earned`, `afterFees`, `remainder`
+- A positive `unissuedUsageEvents` count leaves `earned`, `afterFees`, `remainder`
   and `unusedCredit` unknown with reason `unissued_usage`.
-- `earlierUnissuedUsageEvents` and `earlierUnissuedTimeWeightedUsage`
-  cover service before the start. Earlier work alone leaves the closing
-  credit unknown. A reading that continues into this period can also
-  keep this period's earnings open.
+- `earlierUnissuedUsageEvents` counts events before the start.
+  Earlier pending work alone leaves only the closing credit unknown.
 - A meter can combine many jobs in one event or measure time or data.
   `unbilledJobs` stays unknown. Get the job count from the product.
   An event without a matching price can keep the reading incomplete.
@@ -361,24 +358,20 @@ is 0.0375 USD. Before issue, the recorded draws are 0.00 USD and there is
 no earnings total. With only one bill issued, even a known draw of 4 USD
 still leaves the remainder unknown.
 
-**A meter can keep running without a new event.** Suppose a customer
-starts using one GPU in March and keeps it through April at 0.05 USD
-an hour. Even after March is billed, April has 720 hours to bill. Nectar
-checks each time-weighted price for service outside its issued bills.
-It respects pauses and the meter’s filters. A draft or approval leaves
-that time open.
+**For time-weighted meters, supply outside earnings.** A GPU reading in
+March can set the charge for April without a new event. A late reading
+can change it even after issue. If any customer with purchased credit has
+a time-weighted price in effect in this currency during the period,
+`earned`, `afterFees`, `remainder` and `unusedCredit` are unknown with
+reason `time_weighted_meter`. This applies even during a pause, with no
+usage, or after every bill and correction has been issued. The report
+shows posted draws, job counts and costs separately.
 
-If another customer has already used 6 USD of credit in April,
-`recordedDraws` shows 6.00 and `unissuedUsageEvents` can be zero.
-With `unissuedTimeWeightedUsage` true, a 20 USD cost bill gives no
-remainder yet. When the 36 USD draw posts, the same reading with no
-refunds or fees shows 42 USD earned and 22 USD left after costs.
-
-**A late reading can change an issued bill.** If the customer released
-that GPU on March 31 but only reported it on May 1, the April bill still
-shows a 36 USD draw. The event belongs to March and the April time flag
-is true. Earnings and remainder stay unknown while the correction waits.
-After approval, check April again. The GPU earned nothing that month.
+If the price ended before the period or at its start, only `unusedCredit`
+is affected. A later job can earn 2 USD even though the closing balance
+still depends on earlier GPU charges. For a complete answer, omit
+`useNectarPrepaid` and supply one reconciled `money` reading for all the
+work, including `earned`, `refunds`, `cardFees` and `unusedCredit`.
 
 **Check coverage after issue.** A customer might use 24 USD of service
 against 20 USD of credit. If a service bill still has a metered charge

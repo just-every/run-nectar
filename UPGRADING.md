@@ -108,11 +108,11 @@ and uncertain replies in 0.1.51.
 3. [Check a completed day](docs/agents-and-access.md#check-job-costs-and-earnings).
    Compare job counts, cost dates, refunds, fees and unused credit with their
    sources. Keep missing figures unknown. For `unissued_usage`, check bills
-   awaiting issue. A time-weighted meter can keep running even with zero
-   new events. A late reading can also change an issued bill in the next
-   period. Check both time flags in `prepaidActivity` alongside the event
-   counts. Check the affected days again after approval. For
-   `uncovered_usage`, reconcile the part beyond credit.
+   awaiting issue. For `uncovered_usage`, reconcile the part beyond credit.
+   For `time_weighted_meter`, supply reconciled outside earnings and credit.
+   A time-weighted price for a funded customer in the period leaves earnings,
+   after fees, remainder and unused credit unknown even after issue. An
+   earlier price alone affects only unused credit. Check corrected days again.
    Never issue a bill or change a price just to complete the report.
 
 **Return to 0.1.51.** Resolve holds, withdraw `read.job_cost`, pause agents,

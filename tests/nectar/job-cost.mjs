@@ -111,7 +111,7 @@ export async function jobCostFlow(h, owner) {
   assert.equal(errorCode(await call(outside, resume)), 'agents_paused')
   await agent.adopt(autonomousPolicy())
   await nativeExample(h, api, read)
-  console.log('Job costs through signed MCP passed for outside and prepaid work, metered time across bills, corrections, coverage, approval and Pause.')
+  console.log('Job costs through signed MCP passed for outside and prepaid work, time-weighted limits, corrections, coverage, approval and Pause.')
 }
 
 async function nativeExample(h, api, read) {
@@ -144,9 +144,9 @@ async function nativeExample(h, api, read) {
   const reading = { ...native, jobs: { ...jobs, paid: 14 }, cost,
     money: { source: 'bank-and-returns', currency: 'USD', status: 'actual', refunds: '0', cardFees: '0' } }
   const event = (event_id, customer, quantity, occurred_at) => ({ event_id, customer, meter: 'render', quantity, occurred_at })
-  const pending = (report, draws, events) => {
+  const pending = (report, draws, events, reason = 'unissued_usage') => {
     for (const key of ['earned', 'afterFees', 'remainder', 'unusedCredit']) {
-      assert.deepEqual(report[key], { value: null, status: 'unknown', reason: 'unissued_usage' }, key)
+      assert.deepEqual(report[key], { value: null, status: 'unknown', reason }, key)
     }
     assert.equal(report.prepaidActivity.recordedDraws.value, draws)
     assert.equal(report.prepaidActivity.unissuedUsageEvents, events)
@@ -204,7 +204,8 @@ async function nativeExample(h, api, read) {
   const rechecked = { ...cost, checkedAt: '2026-04-01T17:00:00Z' }
   assert.equal((await read({ ...outside, cost: rechecked })).cost.stale, true)
 
-  // A single reading spans both a shorter reporting window and the next bill.
+  // A time-weighted price rules out prepaid totals, even across issued bills.
+  const timed = (report, draws) => pending(report, draws, 0, 'time_weighted_meter')
   const { id: level } = await api('meter.create', { code: 'gpus', name: 'GPUs held', unit_label: 'GPUs' })
   const { request } = await api('meter.prepare', { code: 'gpu-hours', name: 'GPU hours', unit_label: 'hours',
     source_meter: level, definition: { aggregation: 'time_weighted', time_unit: 'hour' } })
@@ -217,12 +218,12 @@ async function nativeExample(h, api, read) {
   await api('usage.submit', { events: [{ ...event('holding', 'stone', '1', '2026-04-10T07:00:00Z'), meter: 'gpus' }] })
   const april = { ...reading, from: '2026-04-16', to: '2026-05-01', jobs: { ...jobs, paid: 1, free: 0 } }
   const openTime = await read(april)
-  pending(openTime, '0.00', 0)
-  assert.equal(openTime.prepaidActivity.earlierUnissuedTimeWeightedUsage, true)
+  timed(openTime, '0.00')
+  assert.equal(openTime.prepaidActivity.earlierUnissuedUsageEvents, 1)
   const aprilRun = await api('billrun.prepare', { period: '2026-04' })
   const aprilBills = (await api('runs/' + aprilRun.id)).invoices
   await issue(aprilBills.find(row => row.customer_id === stone.customer).id, april.to)
-  assert.equal((await read(april)).earned.value, '3.60')
+  timed(await read(april), '3.60')
 
   await h.advanceClock('2026-06-01T18:00:00Z')
   await api('usage.submit', { events: [event('two', 'paper', '2', '2026-05-05T10:00:00Z')] })
@@ -231,26 +232,35 @@ async function nativeExample(h, api, read) {
   const mayBills = (await api('runs/' + mayRun.id)).invoices
   await issue(mayBills.find(row => row.customer_id === paper.customer).id, may.to)
   const stillOpen = await read(may)
-  pending(stillOpen, '4.00', 0)
+  timed(stillOpen, '4.00')
   assert.equal(stillOpen.prepaidActivity.earlierUnissuedUsageEvents, 0)
-  assert.equal(stillOpen.prepaidActivity.unissuedTimeWeightedUsage, true)
   await issue(mayBills.find(row => row.customer_id === stone.customer).id, may.to)
-  const complete = await read(may)
-  assert.equal(complete.prepaidActivity.unissuedTimeWeightedUsage, false)
-  assert.deepEqual([complete.earned.value, complete.unusedCredit.value, complete.remainder.value], ['11.44', '35.52', '11.4325'])
+  timed(await read(may), '11.44')
+  const reconciled = await read({ ...outside, from: may.from, to: may.to })
+  assert.deepEqual([reconciled.afterFees.value, reconciled.unusedCredit.value, reconciled.remainder.value], ['8.45', '80.00', '8.435'])
 
   // Both bills are issued. An April release reported in June removes May's entire GPU charge.
   await api('usage.submit', { events: [{ ...event('released', 'stone', '0', '2026-04-30T07:00:00Z'), meter: 'gpus' }] })
   const waiting = await read(may)
-  pending(waiting, '11.44', 0)
+  timed(waiting, '11.44')
   assert.equal(waiting.prepaidActivity.earlierUnissuedUsageEvents, 1)
-  assert.equal(waiting.prepaidActivity.unissuedTimeWeightedUsage, true)
   const release = await api('usage.correction.prepare', { subscription: stone.subscription, from_period: '2026-04',
     through_period: '2026-05', void_event_ids: [], add_event_ids: ['released'],
     reason: 'Late reading', explanation: 'The scheduler recorded the release on April 30.' })
-  pending(await read(may), '11.44', 0)
+  timed(await read(may), '11.44')
   await h.api('usage.correction.decide', finance, { correction: release.id, decision: 'approved' })
-  const corrected = await read(may)
-  assert.equal(corrected.prepaidActivity.unissuedTimeWeightedUsage, false)
-  assert.deepEqual([corrected.earned.value, corrected.unusedCredit.value, corrected.remainder.value], ['4.00', '43.20', '3.9925'])
+  timed(await read(may), '4.00')
+
+  // Once the timed price ends, only the closing balance still depends on it.
+  const { revision } = await api('subscriptions/' + stone.subscription)
+  await api('subscription.cancel', { subscription: stone.subscription, revision, mode: 'immediate', effective_date: may.to, reason: 'Ended compute' })
+  await h.advanceClock('2026-07-01T18:00:00Z')
+  await api('usage.submit', { events: [event('june', 'paper', '1', '2026-06-03T10:00:00Z')] })
+  const june = { ...april, from: may.to, to: '2026-07-01' }
+  const juneRun = await api('billrun.prepare', { period: '2026-06' })
+  const juneBills = (await api('runs/' + juneRun.id)).invoices
+  await issue(juneBills.find(row => row.customer_id === paper.customer).id, june.to)
+  const juneReport = await read(june)
+  assert.deepEqual([juneReport.earned.value, juneReport.afterFees.value, juneReport.remainder.value], ['2.00', '2.00', '1.9975'])
+  assert.deepEqual(juneReport.unusedCredit, { value: null, status: 'unknown', reason: 'time_weighted_meter' })
 }
